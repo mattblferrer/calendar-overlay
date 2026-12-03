@@ -1,0 +1,32 @@
+<Window x:Class="CalendarOverlay.OverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Calendar Overlay"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        ResizeMode="NoResize"
+        SizeToContent="Manual"
+        Width="1" Height="1"
+        Left="-10000" Top="-10000"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display">
+    <!-- Background must not be fully transparent, or clicks fall through the empty parts. -->
+    <Grid x:Name="Root" Background="#01000000">
+        <Border x:Name="Hover" CornerRadius="4" Margin="0,4" Background="Transparent" />
+        <StackPanel x:Name="ContentPanel"
+                    Orientation="Horizontal"
+                    VerticalAlignment="Center"
+                    Margin="10,0"
+                    TextElement.FontFamily="Segoe UI Variable Text, Segoe UI"
+                    TextElement.FontSize="12">
+            <TextBlock x:Name="LabelText" Opacity="0.7" />
+            <TextBlock x:Name="TitleText" Margin="4,0,0,0" TextTrimming="CharacterEllipsis" MaxWidth="220" />
+            <TextBlock x:Name="DetailText" />
+        </StackPanel>
+    </Grid>
+</Window>

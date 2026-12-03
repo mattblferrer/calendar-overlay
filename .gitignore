@@ -1,0 +1,14 @@
+bin/
+obj/
+.vs/
+*.user
+TestResults/
+publish/
+
+# OAuth client + tokens must never be committed
+credentials.json
+client_secret*.json
+*TokenResponse*
+
+# Personal Claude Code settings
+.claude/settings.local.json

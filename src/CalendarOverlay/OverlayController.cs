@@ -1,0 +1,348 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Net.Http;
+using System.Net.NetworkInformation;
+using System.Text;
+using System.Windows.Threading;
+using CalendarOverlay.Calendar;
+using CalendarOverlay.Core;
+using CalendarOverlay.Settings;
+using CalendarOverlay.Startup;
+using Microsoft.Win32;
+
+namespace CalendarOverlay;
+
+/// <summary>
+/// Owns the app state: fetches from Google on a schedule, recomputes Now/Next locally
+/// every few seconds, and pushes text into the overlay window. All members run on the UI thread.
+/// </summary>
+internal sealed class OverlayController
+{
+    private enum Status { Starting, NoCredentials, SigningIn, AuthRequired, Ok, FetchFailed }
+
+    private static readonly TimeSpan SignInTimeout = TimeSpan.FromMinutes(5);
+    private static readonly string InstallDir = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "CalendarOverlay");
+
+    private readonly OverlayWindow _window;
+    private readonly AppSettings _settings;
+    private readonly GoogleCalendarSource _source;
+    private readonly TimeProvider _time;
+    private readonly DispatcherTimer _renderTimer;
+    private readonly DispatcherTimer _fetchTimer;
+
+    private List<CalendarEvent> _events = [];
+    private DateTimeOffset? _lastSuccess;
+    private Status _status = Status.Starting;
+    private string? _lastError;
+    private bool _busy;
+    private CalendarEvent? _shownEvent;
+
+    public OverlayController(OverlayWindow window, AppSettings settings, TimeProvider time)
+    {
+        _window = window;
+        _settings = settings;
+        _time = time;
+        _source = new GoogleCalendarSource(settings);
+
+        _renderTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _renderTimer.Tick += (_, _) => Render();
+
+        _fetchTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(Math.Max(1, settings.RefreshMinutes)) };
+        _fetchTimer.Tick += async (_, _) => await RefreshAsync();
+
+        _window.Clicked += OnClicked;
+        _window.RefreshRequested += async () => await RefreshAsync();
+        _window.SignOutRequested += async () => await SignOutAsync();
+
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        SystemEvents.TimeChanged += OnTimeChanged;
+        NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
+    }
+
+    public async Task StartAsync()
+    {
+        if (EventCache.Load() is { } cache)
+        {
+            _events = cache.Events;
+            _lastSuccess = cache.FetchedAt;
+        }
+
+        _renderTimer.Start();
+        _fetchTimer.Start();
+        Render();
+
+        // First run opens the browser for consent; later runs reuse the stored token silently.
+        await SignInAndRefreshAsync();
+    }
+
+    public void Stop()
+    {
+        _renderTimer.Stop();
+        _fetchTimer.Stop();
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        SystemEvents.TimeChanged -= OnTimeChanged;
+        NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
+    }
+
+    // ---------------------------------------------------------------- fetching
+
+    private async Task SignInAndRefreshAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            if (GoogleCalendarSource.FindCredentialsFile() is null)
+            {
+                SetStatus(Status.NoCredentials);
+                return;
+            }
+
+            var firstSignIn = !GoogleCalendarSource.HasStoredToken();
+            SetStatus(Status.SigningIn);
+            using var cts = new CancellationTokenSource(SignInTimeout);
+            await _source.SignInAsync(cts.Token);
+
+            if (firstSignIn) EnableAutoStartByDefault();
+        }
+        catch (OperationCanceledException)
+        {
+            Log.Write("Sign-in timed out or was abandoned");
+            SetStatus(Status.AuthRequired);
+            return;
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Sign-in failed: {ex}");
+            _lastError = ex.Message;
+            // Offline at boot (autostart before Wi-Fi connects) is not an auth problem; retry on the next tick.
+            var offline = ex is HttpRequestException || ex.InnerException is HttpRequestException;
+            SetStatus(ex is MissingCredentialsException ? Status.NoCredentials
+                : offline ? Status.FetchFailed
+                : Status.AuthRequired);
+            return;
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        await RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_busy) return;
+        if (!_source.IsSignedIn)
+        {
+            // Credentials may have been added since the last attempt; don't pop a browser unprompted
+            // unless this is the very first sign-in.
+            if (_status is Status.NoCredentials || (_status is not Status.AuthRequired && GoogleCalendarSource.HasStoredToken()))
+                await SignInAndRefreshAsync();
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var now = _time.GetUtcNow();
+            var events = await _source.FetchAsync(now, cts.Token);
+            _events = events;
+            _lastSuccess = now;
+            _lastError = null;
+            EventCache.Save(new EventCacheData(now, events));
+            SetStatus(Status.Ok);
+            Log.Write($"Fetched {events.Count} events");
+        }
+        catch (AuthRequiredException ex)
+        {
+            Log.Write($"Auth required: {ex.InnerException?.Message ?? ex.Message}");
+            _lastError = ex.Message;
+            SetStatus(Status.AuthRequired);
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Fetch failed: {ex.Message}");
+            _lastError = ex is OperationCanceledException ? "Timed out" : ex.Message;
+            SetStatus(Status.FetchFailed);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SignOutAsync()
+    {
+        await _source.SignOutAsync();
+        _events = [];
+        _lastSuccess = null;
+        EventCache.Delete();
+        SetStatus(Status.AuthRequired);
+    }
+
+    private void EnableAutoStartByDefault()
+    {
+        // Only for the installed copy; a dev build in bin\Debug shouldn't register itself.
+        if (_settings.AutoStartInitialized) return;
+        var exeDir = Path.GetDirectoryName(Environment.ProcessPath) ?? "";
+        if (!exeDir.TrimEnd('\\').Equals(InstallDir, StringComparison.OrdinalIgnoreCase)) return;
+        try
+        {
+            AutoStart.Set(true);
+            _settings.AutoStartInitialized = true;
+            _settings.Save();
+            Log.Write("Autostart enabled");
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Could not enable autostart: {ex.Message}");
+        }
+    }
+
+    // ---------------------------------------------------------------- system events
+
+    private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != PowerModes.Resume) return;
+        // The network is usually not back yet the instant we resume.
+        _window.Dispatcher.BeginInvoke(async () =>
+        {
+            Render();
+            await Task.Delay(TimeSpan.FromSeconds(5));
+            await RefreshAsync();
+        });
+    }
+
+    private void OnTimeChanged(object? sender, EventArgs e) =>
+        _window.Dispatcher.BeginInvoke(() =>
+        {
+            TimeZoneInfo.ClearCachedData();
+            CultureInfo.CurrentCulture.ClearCachedData();
+            Render();
+        });
+
+    private void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs e)
+    {
+        if (e.IsAvailable && _status is Status.FetchFailed)
+            _window.Dispatcher.BeginInvoke(async () => await RefreshAsync());
+    }
+
+    // ---------------------------------------------------------------- rendering
+
+    private void SetStatus(Status status)
+    {
+        _status = status;
+        Render();
+    }
+
+    private void Render()
+    {
+        var now = _time.GetUtcNow();
+        var tz = TimeZoneInfo.Local;
+        var culture = CultureInfo.CurrentCulture;
+        var syncLine = _lastSuccess is { } ls
+            ? $"Last synced {TimeZoneInfo.ConvertTime(ls, tz).ToString("t", culture)}"
+            : "Not synced yet";
+
+        // States with no usable events show a status message instead.
+        if (_events.Count == 0 || _lastSuccess is null)
+        {
+            switch (_status)
+            {
+                case Status.NoCredentials:
+                    _shownEvent = null;
+                    _window.SetContent(new DisplayText("Calendar: setup needed", "", ""),
+                        $"No credentials.json found.\nCreate an OAuth client in your own Google Cloud\nproject (see README) and save it in:\n{AppPaths.DataDir}\n\nClick to open that folder.", stale: true);
+                    return;
+                case Status.AuthRequired:
+                    _shownEvent = null;
+                    _window.SetContent(new DisplayText("Calendar: sign in required", "", ""),
+                        "Click to sign in to Google Calendar." + ErrorSuffix(), stale: true);
+                    return;
+                case Status.Starting or Status.SigningIn when _lastSuccess is null:
+                    _shownEvent = null;
+                    _window.SetContent(new DisplayText("Calendar: signing in…", "", ""),
+                        "Waiting for Google sign-in to finish in your browser.", stale: true);
+                    return;
+            }
+        }
+
+        var selection = EventSelector.Select(_events, now);
+        var text = DisplayFormatter.Format(selection, now, tz, culture, _settings.ShowOverlapCount);
+        _shownEvent = selection switch
+        {
+            CurrentSelection c => c.Event,
+            NextSelection n => n.Event,
+            _ => null,
+        };
+
+        // Stale if a fetch failed, sign-in lapsed, or no successful fetch for over two refresh intervals.
+        var staleAfter = TimeSpan.FromMinutes(Math.Max(1, _settings.RefreshMinutes) * 2 + 1);
+        var stale = _status is Status.FetchFailed or Status.AuthRequired
+            || _lastSuccess is null
+            || now - _lastSuccess.Value > staleAfter;
+
+        var tip = new StringBuilder(BuildTooltip(selection, now, tz, culture));
+        tip.Append("\n\n").Append(syncLine);
+        if (_status is Status.AuthRequired) tip.Append("\nSign-in expired: click to sign in again.");
+        else if (_status is Status.FetchFailed) tip.Append("\nCouldn't refresh: ").Append(_lastError);
+
+        _window.SetContent(text, tip.ToString(), stale);
+    }
+
+    private string ErrorSuffix() => _lastError is null ? "" : $"\n\n({_lastError})";
+
+    internal static string BuildTooltip(Selection selection, DateTimeOffset now, TimeZoneInfo tz, CultureInfo culture)
+    {
+        string Range(CalendarEvent e)
+        {
+            var s = TimeZoneInfo.ConvertTime(e.Start, tz);
+            var en = TimeZoneInfo.ConvertTime(e.End, tz);
+            var startText = s.Date == TimeZoneInfo.ConvertTime(now, tz).Date
+                ? s.ToString("t", culture)
+                : s.ToString("ddd ", culture) + s.ToString("t", culture);
+            return $"{startText} – {en.ToString("t", culture)}";
+        }
+
+        string Describe(CalendarEvent e) =>
+            $"{DisplayFormatter.CleanTitle(e.Title)}\n{Range(e)} · {e.CalendarName}";
+
+        switch (selection)
+        {
+            case CurrentSelection c:
+                var sb = new StringBuilder(Describe(c.Event));
+                if (c.Overlapping.Count > 0)
+                {
+                    sb.Append("\n\nAlso happening now:");
+                    foreach (var o in c.Overlapping)
+                        sb.Append($"\n• {DisplayFormatter.CleanTitle(o.Title)} (until {TimeZoneInfo.ConvertTime(o.End, tz).ToString("t", culture)})");
+                }
+                return sb.ToString();
+            case NextSelection n:
+                return Describe(n.Event);
+            default:
+                return "Nothing scheduled in the next 7 days.";
+        }
+    }
+
+    private async void OnClicked()
+    {
+        switch (_status)
+        {
+            case Status.NoCredentials:
+                AppPaths.EnsureDataDir();
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppPaths.DataDir}\"") { UseShellExecute = true });
+                return;
+            case Status.AuthRequired:
+                // Drop the dead token so the broker goes to the browser instead of reusing it.
+                await _source.SignOutAsync();
+                await SignInAndRefreshAsync();
+                return;
+        }
+
+        OverlayWindow.OpenUrl(_shownEvent?.HtmlLink ?? "https://calendar.google.com/calendar/r/day");
+    }
+}
