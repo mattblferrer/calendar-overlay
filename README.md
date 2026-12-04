@@ -113,17 +113,28 @@ Restart the app after editing it by hand.
 ## Project layout
 
 ```
+CalendarOverlay.slnx                solution (src + tests)
+.claude/
+  CLAUDE.md                         guidance for working on the code: architecture, behavior rules, workflow
+docs/
+  code_review.md                    log of code reviews and their findings
 src/CalendarOverlay/
   App.xaml.cs                       single instance, startup
-  OverlayController.cs              fetch schedule, status, rendering, tooltip
-  OverlayWindow.xaml(.cs)           the window: placement, z-order, theme, mouse, menu
+  OverlayController.cs              fetch schedule, status, rendering, tooltip, left-click flyout
+  OverlayWindow.xaml(.cs)           the window: placement, z-order, theme, mouse, right-click menu
+  AgendaWindow.xaml(.cs)            left-click flyout: what's on now and the next 5 events
+  MenuStyles.xaml                   Windows 11 styling for the right-click menu
   Interop/TaskbarTracker.cs         finds Shell_TrayWnd / TrayNotifyWnd; auto-hide and fullscreen detection
   Interop/NativeMethods.cs          P/Invoke
-  Calendar/GoogleCalendarSource.cs  OAuth, fetching, filtering
+  Calendar/GoogleCalendarSource.cs  OAuth, fetching, filtering, event colors
   Calendar/EventCache.cs            offline cache
   Core/EventSelector.cs             pure Now/Next selection
   Core/DisplayFormatter.cs          pure text formatting
-tests/CalendarOverlay.Tests/        xUnit tests for selection, formatting, filtering, tooltip
+  Core/Agenda.cs                    pure flyout rows (now + next 5)
+  Core/GoogleColors.cs              maps Google's API colors to the shades the website shows
+  Settings/                         settings.json, data paths, log
+  Startup/AutoStart.cs              Start with Windows (HKCU Run key)
+tests/CalendarOverlay.Tests/        xUnit tests for selection, formatting, filtering, colors, flyout rows, tooltip
 ```
 
 ## Troubleshooting
