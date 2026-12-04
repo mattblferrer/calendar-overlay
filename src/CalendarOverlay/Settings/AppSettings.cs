@@ -24,6 +24,9 @@ internal sealed class AppSettings
     /// <summary>Show "+N" when other events overlap the current one.</summary>
     public bool ShowOverlapCount { get; set; } = true;
 
+    /// <summary>Show the event's time range ("7:30 PM to 8:00 PM") as a second row. Toggled from the right-click menu.</summary>
+    public bool ShowEventTime { get; set; }
+
     /// <summary>Set once autostart has been enabled by default, so turning it off sticks.</summary>
     public bool AutoStartInitialized { get; set; }
 

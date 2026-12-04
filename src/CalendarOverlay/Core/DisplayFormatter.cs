@@ -1,12 +1,14 @@
 using System.Globalization;
+using CalendarOverlay.Calendar;
 
 namespace CalendarOverlay.Core;
 
 /// <summary>
 /// The overlay text split into parts so the UI can ellipsize only the title
-/// and always keep the countdown visible.
+/// and always keep the countdown visible. <see cref="Time"/> is an optional second row
+/// (the event's time range); empty means a single row.
 /// </summary>
-public sealed record DisplayText(string Label, string Title, string Detail)
+public sealed record DisplayText(string Label, string Title, string Detail, string Time = "")
 {
     public override string ToString()
     {
@@ -14,7 +16,8 @@ public sealed record DisplayText(string Label, string Title, string Detail)
         var head = string.IsNullOrEmpty(Title) ? Label : $"{Label} {Title}";
         if (!string.IsNullOrEmpty(head)) parts.Add(head);
         if (!string.IsNullOrEmpty(Detail)) parts.Add(Detail);
-        return string.Join(DisplayFormatter.Separator, parts);
+        var row1 = string.Join(DisplayFormatter.Separator, parts);
+        return string.IsNullOrEmpty(Time) ? row1 : $"{row1}\n{Time}";
     }
 }
 
@@ -29,15 +32,18 @@ public static class DisplayFormatter
         DateTimeOffset now,
         TimeZoneInfo timeZone,
         CultureInfo culture,
-        bool showOverlapCount = true)
+        bool showOverlapCount = true,
+        bool showTime = false)
     {
+        string TimeRow(CalendarEvent e) => showTime ? FormatTimeRange(e, now, timeZone, culture) : "";
+
         switch (selection)
         {
             case CurrentSelection c:
                 var detail = $"{FormatDuration(c.Event.End - now)} left";
                 if (showOverlapCount && c.Overlapping.Count > 0)
                     detail += $" +{c.Overlapping.Count}";
-                return new DisplayText("Now:", CleanTitle(c.Event.Title), detail);
+                return new DisplayText("Now:", CleanTitle(c.Event.Title), detail, TimeRow(c.Event));
 
             case NextSelection n:
                 var until = n.Event.Start - now;
@@ -51,11 +57,27 @@ public static class DisplayFormatter
                     var local = TimeZoneInfo.ConvertTime(n.Event.Start, timeZone);
                     when = local.ToString("ddd ", culture) + local.ToString("t", culture);
                 }
-                return new DisplayText("Next:", CleanTitle(n.Event.Title), when);
+                return new DisplayText("Next:", CleanTitle(n.Event.Title), when, TimeRow(n.Event));
 
             default:
                 return new DisplayText("No upcoming events", "", "");
         }
+    }
+
+    /// <summary>
+    /// "7:30 PM to 8:00 PM" in the local time zone. The start gets a weekday when it isn't today,
+    /// and the end gets one when it falls on a different day than the start.
+    /// </summary>
+    public static string FormatTimeRange(CalendarEvent e, DateTimeOffset now, TimeZoneInfo timeZone, CultureInfo culture)
+    {
+        var start = TimeZoneInfo.ConvertTime(e.Start, timeZone);
+        var end = TimeZoneInfo.ConvertTime(e.End, timeZone);
+        var today = TimeZoneInfo.ConvertTime(now, timeZone).Date;
+
+        string At(DateTimeOffset t, bool withDay) =>
+            (withDay ? t.ToString("ddd ", culture) : "") + t.ToString("t", culture);
+
+        return $"{At(start, start.Date != today)} to {At(end, end.Date != start.Date)}";
     }
 
     /// <summary>

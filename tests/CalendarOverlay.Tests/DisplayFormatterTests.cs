@@ -102,4 +102,62 @@ public class DisplayFormatterTests
         Assert.Equal("A very long title", d.Title);
         Assert.Equal("5m left", d.Detail);
     }
+
+    private static readonly CultureInfo EnUs = CultureInfo.GetCultureInfo("en-US");
+
+    private static string Range(CalendarEvent e) =>
+        DisplayFormatter.FormatTimeRange(e, Now, TimeZoneInfo.Utc, EnUs);
+
+    [Fact]
+    public void Time_row_is_off_by_default()
+    {
+        var e = Ev("Class", TimeSpan.FromMinutes(-30), TimeSpan.FromMinutes(30));
+        Assert.Equal("", DisplayFormatter.Format(new CurrentSelection(e, []), Now, TimeZoneInfo.Utc, EnUs).Time);
+    }
+
+    [Fact]
+    public void Time_row_for_current_event()
+    {
+        var e = Ev("Code review", TimeSpan.FromMinutes(-30), TimeSpan.FromMinutes(2));
+        var d = DisplayFormatter.Format(new CurrentSelection(e, []), Now, TimeZoneInfo.Utc, EnUs, showTime: true);
+        Assert.Equal("9:30 AM to 10:02 AM", d.Time);
+        Assert.Equal("Now: Code review · 2m left\n9:30 AM to 10:02 AM", d.ToString());
+    }
+
+    [Fact]
+    public void Time_row_for_next_event()
+    {
+        var e = Ev("Class", TimeSpan.FromHours(9.5), TimeSpan.FromHours(10));
+        var d = DisplayFormatter.Format(new NextSelection(e), Now, TimeZoneInfo.Utc, EnUs, showTime: true);
+        Assert.Equal("7:30 PM to 8:00 PM", d.Time);
+    }
+
+    [Fact]
+    public void Time_row_is_empty_with_nothing_upcoming() =>
+        Assert.Equal("", DisplayFormatter.Format(NoSelection.Instance, Now, TimeZoneInfo.Utc, EnUs, showTime: true).Time);
+
+    [Fact]
+    public void Time_range_names_the_day_when_not_today()
+    {
+        // Friday 10:00 now; Saturday 09:00-10:00.
+        var e = Ev("Standup", TimeSpan.FromHours(23), TimeSpan.FromHours(24));
+        Assert.Equal("Sat 9:00 AM to 10:00 AM", Range(e));
+    }
+
+    [Fact]
+    public void Time_range_names_the_end_day_when_crossing_midnight()
+    {
+        // Friday 23:00 to Saturday 01:00.
+        var e = Ev("Late", TimeSpan.FromHours(13), TimeSpan.FromHours(15));
+        Assert.Equal("11:00 PM to Sat 1:00 AM", Range(e));
+    }
+
+    [Fact]
+    public void Time_range_uses_local_time_zone()
+    {
+        var tz = TimeZoneInfo.CreateCustomTimeZone("Minus8", TimeSpan.FromHours(-8), "Minus8", "Minus8");
+        // 10:00 UTC Friday is 02:00 Friday at -8.
+        var e = Ev("Class", TimeSpan.FromHours(1), TimeSpan.FromHours(2));
+        Assert.Equal("3:00 AM to 4:00 AM", DisplayFormatter.FormatTimeRange(e, Now, tz, EnUs));
+    }
 }

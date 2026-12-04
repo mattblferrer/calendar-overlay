@@ -58,6 +58,7 @@ internal sealed class OverlayController
         _window.Clicked += OnClicked;
         _window.RefreshRequested += async () => await RefreshAsync();
         _window.SignOutRequested += async () => await SignOutAsync(clearData: true);
+        _window.DisplayOptionsChanged += Render;
 
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         SystemEvents.TimeChanged += OnTimeChanged;
@@ -312,7 +313,7 @@ internal sealed class OverlayController
         }
 
         var selection = EventSelector.Select(_events, now);
-        var text = DisplayFormatter.Format(selection, now, tz, culture, _settings.ShowOverlapCount);
+        var text = DisplayFormatter.Format(selection, now, tz, culture, _settings.ShowOverlapCount, _settings.ShowEventTime);
         _shownEvent = selection switch
         {
             CurrentSelection c => c.Event,

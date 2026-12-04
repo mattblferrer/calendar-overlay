@@ -13,6 +13,14 @@ Windows 11 has no supported way to put custom content *inside* the taskbar, so t
 
 - **Now:** the event in progress, with time left. If several overlap, it shows the one ending soonest and adds `+N` for the others (they're listed in the tooltip).
 - **Next:** the soonest upcoming event, with a countdown. More than 24 hours away, it shows the day and time instead (`Mon 9:00 AM`).
+- **Event time (optional):** turn on **Show event time** in the right-click menu to add a second row with the event's time range:
+
+  ```
+  Now: Code review · 2m left
+  7:30 PM to 8:00 PM
+  ```
+
+  The day is added when the event isn't today (`Sat 9:00 AM to 10:00 AM`).
 - **Left out:**
   - all-day events
   - cancelled events
@@ -79,7 +87,7 @@ The installed copy turns on **Start with Windows** after its first successful si
 | Hover | Tooltip with full title, time range, calendar, overlapping events, last sync time |
 | Click | Shows a flyout with what's on now and the next 5 events; click one to open it in Google Calendar. If it's asking you to sign in or set up, clicking does that instead. Click outside or press Esc to close. |
 | Shift + drag | Moves it left/right; the offset is remembered |
-| Right-click | Refresh now · Open Google Calendar · Start with Windows · Reset position · Sign out · Exit |
+| Right-click | Refresh now · Open Google Calendar · Show event time · Start with Windows · Reset position · Sign out · Exit |
 
 It hides itself while a fullscreen app (video, game, presentation) is in front, and while an auto-hidden taskbar is tucked away. Start, Search, Alt-Tab and Task View don't hide it.
 
@@ -91,7 +99,7 @@ Everything lives in `%LOCALAPPDATA%\CalendarOverlay\`, and none of it is in the 
 | --- | --- |
 | `credentials.json` | Your OAuth client (you provide this) |
 | `token\` | Your Google refresh token. Delete it or use **Sign out** to sign out |
-| `settings.json` | Settings: refresh interval, excluded calendar IDs, offset, title width, `+N` toggle |
+| `settings.json` | Settings: refresh interval, excluded calendar IDs, offset, title width, `+N` toggle, event time row |
 | `cache.json` | Last successful fetch |
 | `overlay.log` | Diagnostics (placement changes, fetch errors) |
 
@@ -104,7 +112,8 @@ Everything lives in `%LOCALAPPDATA%\CalendarOverlay\`, and none of it is in the 
   "IncludeHiddenCalendars": false,
   "OffsetDip": 0,
   "MaxTitleWidthDip": 220,
-  "ShowOverlapCount": true
+  "ShowOverlapCount": true,
+  "ShowEventTime": false
 }
 ```
 

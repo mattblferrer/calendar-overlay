@@ -41,6 +41,7 @@ public partial class OverlayWindow : Window
     private double _dragStartScreenX;
     private double _dragStartOffset;
     private MenuItem? _autoStartItem;
+    private MenuItem? _showTimeItem;
     // Set when the menu closes because of a mouse press on the overlay. Taskbar buttons treat that click as
     // "close the menu" only, so its release must not reopen the menu (right button) or open the flyout (left
     // button). Expires in case the release lands somewhere else.
@@ -50,6 +51,7 @@ public partial class OverlayWindow : Window
     public event Action? Clicked;
     public event Action? RefreshRequested;
     public event Action? SignOutRequested;
+    public event Action? DisplayOptionsChanged;
     public event Action? ExitRequested;
 
     internal OverlayWindow(AppSettings settings)
@@ -115,6 +117,10 @@ public partial class OverlayWindow : Window
         TitleText.Text = text.Title;
         TitleText.Visibility = string.IsNullOrEmpty(text.Title) ? Visibility.Collapsed : Visibility.Visible;
         DetailText.Text = string.IsNullOrEmpty(text.Detail) ? "" : DisplayFormatter.Separator + text.Detail;
+        var twoRows = !string.IsNullOrEmpty(text.Time);
+        TimeText.Text = text.Time;
+        TimeText.Visibility = twoRows ? Visibility.Visible : Visibility.Collapsed;
+        CalendarStrip.Height = twoRows ? 30 : 16; // spans both rows
         ContentPanel.Opacity = stale ? 0.55 : 1.0;
 
         var fullTooltip = tooltip + Environment.NewLine + Environment.NewLine + "Click for upcoming events · Shift+drag to move";
@@ -229,6 +235,11 @@ public partial class OverlayWindow : Window
         // Size to content (DIPs), full taskbar height.
         var heightDip = placement.Taskbar.Height / scale;
         TitleText.MaxWidth = _settings.MaxTitleWidthDip;
+        // A text change only invalidates its TextBlock. The panels above keep their cached size until a layout
+        // pass reaches them, so measuring ContentPanel straight away can return the old (even empty) row 1.
+        Row1.InvalidateMeasure();
+        Rows.InvalidateMeasure();
+        ContentPanel.InvalidateMeasure();
         ContentPanel.Measure(new Size(double.PositiveInfinity, heightDip));
         var widthDip = Math.Ceiling(ContentPanel.DesiredSize.Width);
         if (Math.Abs(Width - widthDip) > 0.5) Width = widthDip;
@@ -389,6 +400,15 @@ public partial class OverlayWindow : Window
         Item("Open Google Calendar", () => OpenUrl("https://calendar.google.com/calendar/r/day"));
         menu.Items.Add(new Separator());
 
+        _showTimeItem = new MenuItem { Header = "Show event time", IsCheckable = true };
+        _showTimeItem.Click += (_, _) =>
+        {
+            _settings.ShowEventTime = _showTimeItem.IsChecked;
+            _settings.Save();
+            DisplayOptionsChanged?.Invoke();
+        };
+        menu.Items.Add(_showTimeItem);
+
         _autoStartItem = new MenuItem { Header = "Start with Windows", IsCheckable = true };
         _autoStartItem.Click += (_, _) =>
         {
@@ -414,6 +434,7 @@ public partial class OverlayWindow : Window
         {
             menu.HorizontalOffset = Root.ActualWidth - menu.ActualWidth + MenuShadowMarginDip;
             _autoStartItem.IsChecked = AutoStart.IsEnabled;
+            _showTimeItem.IsChecked = _settings.ShowEventTime;
 
             // The overlay never takes focus, so a click in another app wouldn't reach this menu and it would stay
             // open. Like tray icon menus, bring it to the foreground: then a click anywhere else takes the
