@@ -300,7 +300,7 @@ internal sealed class OverlayController
         if (_status is Status.AuthRequired) tip.Append("\nSign-in expired: click to sign in again.");
         else if (_status is Status.FetchFailed) tip.Append("\nCouldn't refresh: ").Append(_lastError);
 
-        _window.SetContent(text, tip.ToString(), stale);
+        _window.SetContent(text, tip.ToString(), stale, _shownEvent?.Color);
     }
 
     private string ErrorSuffix() => _lastError is null ? "" : $"\n\n({_lastError})";

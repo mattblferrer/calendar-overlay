@@ -81,8 +81,9 @@ public partial class OverlayWindow : Window
         UpdatePlacement();
     }
 
-    public void SetContent(DisplayText text, string tooltip, bool stale)
+    public void SetContent(DisplayText text, string tooltip, bool stale, string? calendarColor = null)
     {
+        SetCalendarStrip(calendarColor);
         LabelText.Text = text.Label;
         TitleText.Text = text.Title;
         TitleText.Visibility = string.IsNullOrEmpty(text.Title) ? Visibility.Collapsed : Visibility.Visible;
@@ -94,6 +95,34 @@ public partial class OverlayWindow : Window
             Root.ToolTip = fullTooltip;
 
         UpdatePlacement();
+    }
+
+    private string? _stripColor;
+
+    private void SetCalendarStrip(string? hex)
+    {
+        if (hex == _stripColor) return;
+        _stripColor = hex;
+
+        Color color = default;
+        var ok = false;
+        if (!string.IsNullOrWhiteSpace(hex))
+        {
+            try { color = (Color)ColorConverter.ConvertFromString(hex.Trim()); ok = true; }
+            catch (FormatException) { Log.Write($"Unrecognized calendar color '{hex}'"); }
+        }
+
+        if (ok)
+        {
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            CalendarStrip.Background = brush;
+            CalendarStrip.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            CalendarStrip.Visibility = Visibility.Collapsed;
+        }
     }
 
     // ---------------------------------------------------------------- window plumbing

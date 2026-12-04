@@ -27,6 +27,9 @@ internal sealed class GoogleCalendarSource
     private CalendarService? _service;
     private UserCredential? _credential;
 
+    /// <summary>Event colorId → "#rrggbb". Google's palette is fixed, so it's fetched once.</summary>
+    private IReadOnlyDictionary<string, string>? _eventPalette;
+
     public GoogleCalendarSource(AppSettings settings) => _settings = settings;
 
     public bool IsSignedIn => _service is not null;
@@ -90,6 +93,7 @@ internal sealed class GoogleCalendarSource
         try
         {
             var calendars = await ListCalendarsAsync(service, ct);
+            var palette = _eventPalette ??= await GetEventPaletteAsync(service, ct);
             var timeMin = now.AddHours(-12);
             var timeMax = now.AddDays(7);
 
@@ -97,7 +101,7 @@ internal sealed class GoogleCalendarSource
             {
                 try
                 {
-                    return await ListEventsAsync(service, cal, timeMin, timeMax, ct);
+                    return await ListEventsAsync(service, cal, palette, timeMin, timeMax, ct);
                 }
                 catch (GoogleApiException ex) when (ex.HttpStatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
                 {
@@ -146,8 +150,39 @@ internal sealed class GoogleCalendarSource
             .ToList();
     }
 
+    /// <summary>
+    /// Google's event color palette. Returns null (not cached, retried next fetch) if it can't be
+    /// loaded; events then fall back to their calendar's color.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>?> GetEventPaletteAsync(CalendarService service, CancellationToken ct)
+    {
+        try
+        {
+            var colors = await service.Colors.Get().ExecuteAsync(ct);
+            return (colors.Event__ ?? new Dictionary<string, ColorDefinition>())
+                .Where(kv => !string.IsNullOrEmpty(kv.Value?.Background))
+                .ToDictionary(kv => kv.Key, kv => kv.Value.Background);
+        }
+        catch (GoogleApiException ex)
+        {
+            Log.Write($"Couldn't load event colors, using calendar colors: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The event's own color if it has one Google knows, otherwise its calendar's color,
+    /// converted to the shade the Google Calendar website shows.
+    /// </summary>
+    internal static string? ResolveColor(string? eventColorId, IReadOnlyDictionary<string, string>? palette, string? calendarColor) =>
+        Core.GoogleColors.ToWebsiteShade(
+            !string.IsNullOrEmpty(eventColorId) && palette is not null && palette.TryGetValue(eventColorId, out var c)
+                ? c
+                : calendarColor);
+
     private static async Task<List<(string Key, CalendarEvent Event)>> ListEventsAsync(
-        CalendarService service, CalendarListEntry cal, DateTimeOffset timeMin, DateTimeOffset timeMax, CancellationToken ct)
+        CalendarService service, CalendarListEntry cal, IReadOnlyDictionary<string, string>? palette,
+        DateTimeOffset timeMin, DateTimeOffset timeMax, CancellationToken ct)
     {
         var req = service.Events.List(cal.Id);
         req.SingleEvents = true; // expand recurring events into instances
@@ -159,6 +194,7 @@ internal sealed class GoogleCalendarSource
 
         var events = await req.ExecuteAsync(ct);
         var calendarName = cal.SummaryOverride ?? cal.Summary ?? cal.Id;
+        var calendarColor = cal.BackgroundColor; // the color the user picked for this calendar, "#rrggbb"
         var result = new List<(string, CalendarEvent)>();
 
         foreach (var e in events.Items ?? [])
@@ -166,7 +202,8 @@ internal sealed class GoogleCalendarSource
             if (!ShouldShow(e)) continue;
             var start = e.Start.DateTimeDateTimeOffset!.Value;
             var end = e.End?.DateTimeDateTimeOffset ?? start;
-            result.Add((e.ICalUID ?? e.Id, new CalendarEvent(e.Id, e.Summary ?? "", start, end, calendarName, e.HtmlLink)));
+            result.Add((e.ICalUID ?? e.Id, new CalendarEvent(e.Id, e.Summary ?? "", start, end, calendarName, e.HtmlLink,
+                ResolveColor(e.ColorId, palette, calendarColor))));
         }
         return result;
     }

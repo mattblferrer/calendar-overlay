@@ -24,6 +24,9 @@
                     Margin="10,0"
                     TextElement.FontFamily="Segoe UI Variable Text, Segoe UI"
                     TextElement.FontSize="12">
+            <!-- Color of the shown event's calendar; collapsed when there's no event or no color. -->
+            <Border x:Name="CalendarStrip" Width="3" Height="16" CornerRadius="1.5"
+                    Margin="0,0,7,0" VerticalAlignment="Center" Visibility="Collapsed" />
             <TextBlock x:Name="LabelText" Opacity="0.7" />
             <TextBlock x:Name="TitleText" Margin="4,0,0,0" TextTrimming="CharacterEllipsis" MaxWidth="220" />
             <TextBlock x:Name="DetailText" />
