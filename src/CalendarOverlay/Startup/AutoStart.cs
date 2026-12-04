@@ -10,14 +10,18 @@ internal static class AutoStart
 
     private static string ExePath => Environment.ProcessPath ?? throw new InvalidOperationException("No process path");
 
-    public static bool IsEnabled
+    /// <summary>The exe the Run entry launches, or null if there's no entry.</summary>
+    public static string? RegisteredPath
     {
         get
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-            return key?.GetValue(ValueName) is string v && v.Trim('"').Equals(ExePath, StringComparison.OrdinalIgnoreCase);
+            return key?.GetValue(ValueName) is string v ? v.Trim().Trim('"') : null;
         }
     }
+
+    public static bool IsEnabled =>
+        RegisteredPath?.Equals(ExePath, StringComparison.OrdinalIgnoreCase) == true;
 
     public static void Set(bool enabled)
     {

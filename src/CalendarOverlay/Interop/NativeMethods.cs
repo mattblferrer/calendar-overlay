@@ -116,6 +116,9 @@ internal static partial class NativeMethods
     internal static partial IntPtr GetShellWindow();
 
     [LibraryImport("user32.dll")]
+    internal static partial uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+    [LibraryImport("user32.dll")]
     internal static partial IntPtr MonitorFromWindow(IntPtr hWnd, uint flags);
 
     [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]

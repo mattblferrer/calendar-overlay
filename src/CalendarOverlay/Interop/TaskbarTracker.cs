@@ -64,10 +64,13 @@ internal sealed class TaskbarTracker
             anchoredToTray = false;
         }
 
-        if (IsAutoHidden(taskbar, mi.rcMonitor))
+        var autoHide = IsAutoHideEnabled();
+        if (autoHide && IsSlidOut(taskbar, mi.rcMonitor))
             return new TaskbarPlacement(false, "taskbar auto-hidden", taskbar, anchorRight, anchoredToTray);
 
-        if (IsFullscreenAppActive(overlayHwnd, monitor, out var fullscreenDetail))
+        // With auto-hide on, maximized windows cover the whole monitor too, so the window-rect test
+        // would hide the overlay while the taskbar is showing. The taskbar's own state decides instead.
+        if (IsFullscreenAppActive(overlayHwnd, monitor, checkWindowRect: !autoHide, out var fullscreenDetail))
             return new TaskbarPlacement(false, $"fullscreen app ({fullscreenDetail})", taskbar, anchorRight, anchoredToTray);
 
         return new TaskbarPlacement(true, "ok", taskbar, anchorRight, anchoredToTray);
@@ -81,12 +84,15 @@ internal sealed class TaskbarTracker
         && tray.Top >= taskbar.Top - 1
         && tray.Bottom <= taskbar.Bottom + 1;
 
-    private static bool IsAutoHidden(RECT taskbar, RECT monitor)
+    private static bool IsAutoHideEnabled()
     {
         var abd = new APPBARDATA { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<APPBARDATA>() };
         var state = (uint)SHAppBarMessage(ABM_GETSTATE, ref abd);
-        if ((state & ABS_AUTOHIDE) == 0) return false;
+        return (state & ABS_AUTOHIDE) != 0;
+    }
 
+    private static bool IsSlidOut(RECT taskbar, RECT monitor)
+    {
         // When auto-hide is on, the taskbar window slides mostly off-screen while hidden.
         var visibleTop = Math.Max(taskbar.Top, monitor.Top);
         var visibleBottom = Math.Min(taskbar.Bottom, monitor.Bottom);
@@ -94,7 +100,7 @@ internal sealed class TaskbarTracker
         return visibleHeight < taskbar.Height * 0.75;
     }
 
-    private static bool IsFullscreenAppActive(IntPtr overlayHwnd, IntPtr taskbarMonitor, out string detail)
+    private static bool IsFullscreenAppActive(IntPtr overlayHwnd, IntPtr taskbarMonitor, bool checkWindowRect, out string detail)
     {
         detail = "";
         if (SHQueryUserNotificationState(out var quns) == 0 &&
@@ -104,6 +110,7 @@ internal sealed class TaskbarTracker
             detail = quns.ToString();
             return true;
         }
+        if (!checkWindowRect) return false;
 
         var fg = GetForegroundWindow();
         if (fg == IntPtr.Zero || fg == overlayHwnd || fg == GetShellWindow())
@@ -111,6 +118,11 @@ internal sealed class TaskbarTracker
 
         var cls = GetClassName(fg);
         if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+            return false;
+
+        // Start, Search, Alt-Tab and Task View cover the screen but leave the taskbar showing.
+        // Only CoreWindow needs the owning process: real UWP apps use that class too.
+        if (IsShellOverlay(cls, cls == "Windows.UI.Core.CoreWindow" ? GetProcessName(fg) : null))
             return false;
 
         if (MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) != taskbarMonitor)
@@ -124,5 +136,33 @@ internal sealed class TaskbarTracker
         detail = cls;
         return r.Left <= mi.rcMonitor.Left && r.Top <= mi.rcMonitor.Top
             && r.Right >= mi.rcMonitor.Right && r.Bottom >= mi.rcMonitor.Bottom;
+    }
+
+    /// <summary>
+    /// True for shell surfaces that look fullscreen but keep the taskbar visible:
+    /// Alt-Tab and Task View (XamlExplorerHostIslandWindow on Windows 11, older classes on
+    /// earlier builds), and the Start and Search panes (a CoreWindow owned by their host process).
+    /// </summary>
+    internal static bool IsShellOverlay(string className, string? processName) => className switch
+    {
+        "XamlExplorerHostIslandWindow" or "MultitaskingViewFrame" or "TaskSwitcherWnd" or "ForegroundStaging" => true,
+        "Windows.UI.Core.CoreWindow" => processName is not null && (
+            processName.Equals("StartMenuExperienceHost", StringComparison.OrdinalIgnoreCase)
+            || processName.Equals("SearchHost", StringComparison.OrdinalIgnoreCase)
+            || processName.Equals("SearchApp", StringComparison.OrdinalIgnoreCase)),
+        _ => false,
+    };
+
+    private static string? GetProcessName(IntPtr hwnd)
+    {
+        GetWindowThreadProcessId(hwnd, out var pid);
+        if (pid == 0) return null;
+        try
+        {
+            using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            return p.ProcessName;
+        }
+        catch (ArgumentException) { return null; }      // exited
+        catch (InvalidOperationException) { return null; }
     }
 }

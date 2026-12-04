@@ -70,7 +70,7 @@ dotnet publish src/CalendarOverlay -c Release -r win-x64 --self-contained false 
 
 > Use `$env:LOCALAPPDATA`, not `%LOCALAPPDATA%`. PowerShell doesn't expand `%...%`, so `dotnet publish` would create a folder literally named `%LOCALAPPDATA%` inside the repo.
 
-The installed copy turns on **Start with Windows** after its first successful sign-in. You can turn it off from the right-click menu. If you turned it on earlier from a `dotnet run` build, open the installed copy's right-click menu and click **Start with Windows** off and back on. That points it at the installed exe instead of `bin\Debug`.
+The installed copy turns on **Start with Windows** after its first successful sign-in. You can turn it off from the right-click menu. If it was turned on from a `dotnet run` build, the installed copy points it back at itself the next time it starts.
 
 ## Using it
 
@@ -81,7 +81,7 @@ The installed copy turns on **Start with Windows** after its first successful si
 | Shift + drag | Moves it left/right; the offset is remembered |
 | Right-click | Refresh now · Open Google Calendar · Start with Windows · Reset position · Sign out · Exit |
 
-It hides itself while a fullscreen app (video, game, presentation) is in front, and while an auto-hidden taskbar is tucked away.
+It hides itself while a fullscreen app (video, game, presentation) is in front, and while an auto-hidden taskbar is tucked away. Start, Search, Alt-Tab and Task View don't hide it.
 
 ## Files
 

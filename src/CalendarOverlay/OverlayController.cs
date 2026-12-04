@@ -99,12 +99,11 @@ internal sealed class OverlayController
                 return;
             }
 
-            var firstSignIn = !GoogleCalendarSource.HasStoredToken();
             SetStatus(Status.SigningIn);
             using var cts = new CancellationTokenSource(SignInTimeout);
             await _source.SignInAsync(cts.Token);
 
-            if (firstSignIn) EnableAutoStartByDefault();
+            EnableAutoStartByDefault();
         }
         catch (OperationCanceledException)
         {
@@ -183,14 +182,25 @@ internal sealed class OverlayController
         SetStatus(Status.AuthRequired);
     }
 
-    private void EnableAutoStartByDefault()
+    private void EnableAutoStartByDefault() // runs after every successful sign-in
     {
         // Only for the installed copy; a dev build in bin\Debug shouldn't register itself.
-        if (_settings.AutoStartInitialized) return;
         var exeDir = Path.GetDirectoryName(Environment.ProcessPath) ?? "";
         if (!exeDir.TrimEnd('\\').Equals(InstallDir, StringComparison.OrdinalIgnoreCase)) return;
         try
         {
+            if (_settings.AutoStartInitialized)
+            {
+                // The user already chose. If they chose "on" but the entry launches some other
+                // copy (e.g. toggled from a dev build), point it back at the installed exe.
+                var registered = AutoStart.RegisteredPath;
+                if (registered is not null && !AutoStart.IsEnabled)
+                {
+                    AutoStart.Set(true);
+                    Log.Write($"Autostart repointed from {registered}");
+                }
+                return;
+            }
             AutoStart.Set(true);
             _settings.AutoStartInitialized = true;
             _settings.Save();
