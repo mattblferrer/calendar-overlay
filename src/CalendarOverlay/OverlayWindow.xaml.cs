@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -40,8 +41,11 @@ public partial class OverlayWindow : Window
     private double _dragStartScreenX;
     private double _dragStartOffset;
     private MenuItem? _autoStartItem;
-    private long _menuClosedAt;
-    private const long MenuDismissGraceMs = 400;
+    // Set when the menu closes because of a mouse press on the overlay. Taskbar buttons treat that click as
+    // "close the menu" only, so its release must not reopen the menu (right button) or open the flyout (left
+    // button). Expires in case the release lands somewhere else.
+    private long _menuClosedByPressAt;
+    private const long PressReleaseWindowMs = 3000;
 
     public event Action? Clicked;
     public event Action? RefreshRequested;
@@ -62,6 +66,19 @@ public partial class OverlayWindow : Window
         Root.MouseMove += OnMouseMove;
         Root.MouseLeftButtonUp += OnMouseLeftButtonUp;
         Root.ContextMenu = BuildContextMenu();
+        // Open the menu ourselves: WPF's built-in right-click handling places it at the cursor and
+        // ignores the menu's own placement.
+        Root.ContextMenuOpening += (_, e) =>
+        {
+            e.Handled = true;
+            if (ConsumeMenuDismissPress()) return; // this right-click closed the menu; don't reopen it
+            if (Root.ContextMenu is { IsOpen: false } menu)
+            {
+                menu.PlacementTarget = Root;
+                menu.Placement = PlacementMode.Top;
+                menu.IsOpen = true;
+            }
+        };
         ToolTipService.SetInitialShowDelay(Root, 400);
         ToolTipService.SetShowDuration(Root, 30_000);
 
@@ -250,6 +267,23 @@ public partial class OverlayWindow : Window
         _hoverBrush = new SolidColorBrush(light ? Color.FromArgb(0x10, 0, 0, 0) : Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
         _hoverBrush.Freeze();
         if (Root.IsMouseOver) Hover.Background = _hoverBrush;
+
+        // Context menu colors, matching the agenda flyout (Windows 11 flyout colors).
+        if (Root.ContextMenu is { } menu)
+        {
+            void Set(string key, Color c)
+            {
+                var b = new SolidColorBrush(c);
+                b.Freeze();
+                menu.Resources[key] = b;
+            }
+            Set("MenuBg", light ? Color.FromRgb(0xF9, 0xF9, 0xF9) : Color.FromRgb(0x2C, 0x2C, 0x2C));
+            Set("MenuBorder", light ? Color.FromArgb(0x1F, 0, 0, 0) : Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
+            Set("MenuFg", light ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Colors.White);
+            Set("MenuDisabledFg", light ? Color.FromArgb(0x5C, 0, 0, 0) : Color.FromArgb(0x5D, 0xFF, 0xFF, 0xFF));
+            Set("MenuHover", light ? Color.FromArgb(0x0A, 0, 0, 0) : Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF));
+            Set("MenuPressed", light ? Color.FromArgb(0x06, 0, 0, 0) : Color.FromArgb(0x0A, 0xFF, 0xFF, 0xFF));
+        }
     }
 
     // ---------------------------------------------------------------- mouse
@@ -288,9 +322,8 @@ public partial class OverlayWindow : Window
             return;
         }
 
-        // A click on the overlay while its menu is open just closes the menu (the press closes it, so check
-        // how recently), like taskbar buttons.
-        if (Root.ContextMenu?.IsOpen == true || Environment.TickCount64 - _menuClosedAt < MenuDismissGraceMs)
+        // A click on the overlay while its menu is open just closes the menu, like taskbar buttons.
+        if (Root.ContextMenu?.IsOpen == true || ConsumeMenuDismissPress())
         {
             if (Root.ContextMenu is { } m) m.IsOpen = false;
             e.Handled = true;
@@ -301,9 +334,28 @@ public partial class OverlayWindow : Window
 
     // ---------------------------------------------------------------- context menu
 
+    /// <summary>Shadow room around the menu card; must match MenuShadowMargin in MenuStyles.xaml.</summary>
+    private const double MenuShadowMarginDip = 12;
+
+    /// <summary>Gap between the menu (and flyout) and the top of the taskbar.</summary>
+    private const double PopupGapDip = 12;
+
     private ContextMenu BuildContextMenu()
     {
-        var menu = new ContextMenu();
+        var styles = new ResourceDictionary
+        {
+            Source = new Uri("pack://application:,,,/CalendarOverlay;component/MenuStyles.xaml"),
+        };
+        var menu = new ContextMenu
+        {
+            Style = (Style)styles["Win11ContextMenu"],
+            // Above the taskbar, right edge lined up with the overlay (like the agenda flyout) rather than
+            // at the cursor. The horizontal offset is set once the menu's width is known.
+            Placement = PlacementMode.Top,
+            PlacementTarget = Root,
+            VerticalOffset = MenuShadowMarginDip - PopupGapDip,
+        };
+        menu.Resources.MergedDictionaries.Add(styles);
 
         MenuItem Item(string header, Action onClick)
         {
@@ -340,6 +392,7 @@ public partial class OverlayWindow : Window
         IntPtr previousForeground = IntPtr.Zero;
         menu.Opened += (_, _) =>
         {
+            menu.HorizontalOffset = Root.ActualWidth - menu.ActualWidth + MenuShadowMarginDip;
             _autoStartItem.IsChecked = AutoStart.IsEnabled;
             CloseAgenda();
 
@@ -354,13 +407,24 @@ public partial class OverlayWindow : Window
                 Keyboard.Focus(menu); // so Esc and the arrow keys work
             }
         };
+        // A press on the overlay while the menu is open closes the menu on the press. Remember that, so the
+        // release doesn't reopen the menu or open the flyout: taskbar buttons treat that click as "close" only.
+        // Watched through IsOpen itself because the Closed event doesn't fire when the release reopens the menu,
+        // and the press never reaches the overlay (the open menu holds the mouse capture).
+        System.ComponentModel.DependencyPropertyDescriptor
+            .FromProperty(ContextMenu.IsOpenProperty, typeof(ContextMenu))
+            .AddValueChanged(menu, (_, _) =>
+            {
+                if (menu.IsOpen) return;
+                var buttonDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0 || (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+                _menuClosedByPressAt = buttonDown && IsCursorOverOverlay() ? Environment.TickCount64 : 0;
+            });
         menu.PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) { menu.IsOpen = false; e.Handled = true; }
         };
         menu.Closed += (_, _) =>
         {
-            _menuClosedAt = Environment.TickCount64;
             // Closed by Esc or picking an item: give focus back to the app that had it.
             var fg = GetForegroundWindow();
             if (previousForeground != IntPtr.Zero && (fg == IntPtr.Zero || AgendaWindow.IsOwnProcess(fg)))
@@ -369,6 +433,18 @@ public partial class OverlayWindow : Window
         };
         return menu;
     }
+
+    /// <summary>True (once) if the menu was just closed by a press on the overlay whose release is now arriving.</summary>
+    private bool ConsumeMenuDismissPress()
+    {
+        var at = _menuClosedByPressAt;
+        _menuClosedByPressAt = 0;
+        return at != 0 && Environment.TickCount64 - at < PressReleaseWindowMs;
+    }
+
+    private bool IsCursorOverOverlay() =>
+        GetCursorPos(out var p) && GetWindowRect(_hwnd, out var r)
+        && p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom;
 
     // ---------------------------------------------------------------- agenda flyout
 
