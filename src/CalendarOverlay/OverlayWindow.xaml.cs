@@ -40,6 +40,8 @@ public partial class OverlayWindow : Window
     private double _dragStartScreenX;
     private double _dragStartOffset;
     private MenuItem? _autoStartItem;
+    private long _menuClosedAt;
+    private const long MenuDismissGraceMs = 400;
 
     public event Action? Clicked;
     public event Action? RefreshRequested;
@@ -90,7 +92,7 @@ public partial class OverlayWindow : Window
         DetailText.Text = string.IsNullOrEmpty(text.Detail) ? "" : DisplayFormatter.Separator + text.Detail;
         ContentPanel.Opacity = stale ? 0.55 : 1.0;
 
-        var fullTooltip = tooltip + Environment.NewLine + Environment.NewLine + "Click to open · Shift+drag to move";
+        var fullTooltip = tooltip + Environment.NewLine + Environment.NewLine + "Click for upcoming events · Shift+drag to move";
         if (!Equals(Root.ToolTip, fullTooltip))
             Root.ToolTip = fullTooltip;
 
@@ -139,7 +141,14 @@ public partial class OverlayWindow : Window
         HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
 
         // Clicking the taskbar (or opening Start) raises it above us; re-assert z-order whenever the foreground changes.
-        _winEventProc = (_, _, _, _, _, _, _) => Dispatcher.BeginInvoke(UpdatePlacement, DispatcherPriority.Background);
+        // Another app taking the foreground also means the user clicked away, so close the menu and flyout,
+        // the way taskbar menus close. (Own-process changes are skipped, so opening them doesn't trigger this.)
+        _winEventProc = (_, _, _, _, _, _, _) => Dispatcher.BeginInvoke(() =>
+        {
+            if (Root.ContextMenu is { IsOpen: true } menu) menu.IsOpen = false;
+            CloseAgenda();
+            UpdatePlacement();
+        }, DispatcherPriority.Background);
         _winEventHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _winEventProc, 0, 0,
             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     }
@@ -232,6 +241,7 @@ public partial class OverlayWindow : Window
             light = key?.GetValue("SystemUsesLightTheme") is int v && v == 1;
         }
         catch { /* default to dark */ }
+        _lightTheme = light;
 
         var fg = new SolidColorBrush(light ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Colors.White);
         fg.Freeze();
@@ -277,6 +287,15 @@ public partial class OverlayWindow : Window
             e.Handled = true;
             return;
         }
+
+        // A click on the overlay while its menu is open just closes the menu (the press closes it, so check
+        // how recently), like taskbar buttons.
+        if (Root.ContextMenu?.IsOpen == true || Environment.TickCount64 - _menuClosedAt < MenuDismissGraceMs)
+        {
+            if (Root.ContextMenu is { } m) m.IsOpen = false;
+            e.Handled = true;
+            return;
+        }
         Clicked?.Invoke();
     }
 
@@ -318,8 +337,60 @@ public partial class OverlayWindow : Window
         Item("Sign out", () => SignOutRequested?.Invoke());
         Item("Exit", () => ExitRequested?.Invoke());
 
-        menu.Opened += (_, _) => _autoStartItem.IsChecked = AutoStart.IsEnabled;
+        IntPtr previousForeground = IntPtr.Zero;
+        menu.Opened += (_, _) =>
+        {
+            _autoStartItem.IsChecked = AutoStart.IsEnabled;
+            CloseAgenda();
+
+            // The overlay never takes focus, so a click in another app wouldn't reach this menu and it would stay
+            // open. Like tray icon menus, bring it to the foreground: then a click anywhere else takes the
+            // foreground away, which the foreground hook (and WPF's own capture handling) turns into a close.
+            previousForeground = GetForegroundWindow();
+            if (PresentationSource.FromVisual(menu) is HwndSource popup)
+            {
+                SetForegroundWindow(popup.Handle);
+                SetFocus(popup.Handle);
+                Keyboard.Focus(menu); // so Esc and the arrow keys work
+            }
+        };
+        menu.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) { menu.IsOpen = false; e.Handled = true; }
+        };
+        menu.Closed += (_, _) =>
+        {
+            _menuClosedAt = Environment.TickCount64;
+            // Closed by Esc or picking an item: give focus back to the app that had it.
+            var fg = GetForegroundWindow();
+            if (previousForeground != IntPtr.Zero && (fg == IntPtr.Zero || AgendaWindow.IsOwnProcess(fg)))
+                SetForegroundWindow(previousForeground);
+            previousForeground = IntPtr.Zero;
+        };
         return menu;
+    }
+
+    // ---------------------------------------------------------------- agenda flyout
+
+    private AgendaWindow? _agenda;
+    private bool _lightTheme;
+
+    public bool IsAgendaOpen => _agenda is not null;
+
+    internal void ShowAgenda(IReadOnlyList<AgendaRow> rows, string footer)
+    {
+        CloseAgenda();
+        var agenda = new AgendaWindow(rows, footer, _lightTheme, _hwnd);
+        agenda.Closed += (_, _) => { if (ReferenceEquals(_agenda, agenda)) _agenda = null; };
+        _agenda = agenda;
+        agenda.Show();
+    }
+
+    public void CloseAgenda()
+    {
+        var agenda = _agenda;
+        _agenda = null;
+        agenda?.CloseOnce();
     }
 
     /// <summary>Opens an http(s) URL in the default browser. Other schemes are refused.</summary>

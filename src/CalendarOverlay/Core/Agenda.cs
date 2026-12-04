@@ -1,0 +1,76 @@
+using System.Globalization;
+using CalendarOverlay.Calendar;
+
+namespace CalendarOverlay.Core;
+
+/// <summary>One row of the agenda flyout, already formatted for display.</summary>
+/// <param name="When">Time range, e.g. "5:15 PM – 5:45 PM" or "Tomorrow, 9:00 AM – 9:30 AM".</param>
+/// <param name="Relative">Short countdown on the right, e.g. "Now", "in 25m"; empty for events past 24 hours.</param>
+public sealed record AgendaRow(
+    string Title,
+    string When,
+    string Relative,
+    string CalendarName,
+    string? Color,
+    string? Link,
+    bool IsNow);
+
+public static class Agenda
+{
+    public const int DefaultUpcomingCount = 5;
+
+    /// <summary>
+    /// Events in progress (soonest to end first), followed by the next <paramref name="upcomingCount"/>
+    /// events that haven't started yet. Same interval rules as <see cref="EventSelector"/>:
+    /// start-inclusive, end-exclusive.
+    /// </summary>
+    public static IReadOnlyList<AgendaRow> Build(
+        IEnumerable<CalendarEvent> events,
+        DateTimeOffset now,
+        TimeZoneInfo timeZone,
+        CultureInfo culture,
+        int upcomingCount = DefaultUpcomingCount)
+    {
+        var list = events.ToList();
+
+        var current = list
+            .Where(e => e.Start <= now && now < e.End)
+            .OrderBy(e => e.End).ThenBy(e => e.Start);
+
+        var upcoming = list
+            .Where(e => e.Start > now)
+            .OrderBy(e => e.Start).ThenBy(e => e.End)
+            .Take(Math.Max(0, upcomingCount));
+
+        return current.Select(e => Row(e, isNow: true))
+            .Concat(upcoming.Select(e => Row(e, isNow: false)))
+            .ToList();
+
+        AgendaRow Row(CalendarEvent e, bool isNow) => new(
+            DisplayFormatter.CleanTitle(e.Title),
+            FormatWhen(e, now, timeZone, culture),
+            isNow ? "Now"
+                : e.Start - now < DisplayFormatter.RelativeLimit ? $"in {DisplayFormatter.FormatDuration(e.Start - now)}"
+                : "",
+            e.CalendarName,
+            e.Color,
+            e.HtmlLink,
+            isNow);
+    }
+
+    /// <summary>"5:15 PM – 5:45 PM", prefixed with "Tomorrow, " or "Sat, " when not today.</summary>
+    public static string FormatWhen(CalendarEvent e, DateTimeOffset now, TimeZoneInfo timeZone, CultureInfo culture)
+    {
+        var start = TimeZoneInfo.ConvertTime(e.Start, timeZone);
+        var end = TimeZoneInfo.ConvertTime(e.End, timeZone);
+        var today = TimeZoneInfo.ConvertTime(now, timeZone).Date;
+
+        var day = start.Date == today ? ""
+            : start.Date == today.AddDays(1) ? "Tomorrow, "
+            : start.ToString("ddd", culture) + ", ";
+        var endText = end.Date == start.Date
+            ? end.ToString("t", culture)
+            : end.ToString("ddd ", culture) + end.ToString("t", culture);
+        return $"{day}{start.ToString("t", culture)} – {endText}";
+    }
+}

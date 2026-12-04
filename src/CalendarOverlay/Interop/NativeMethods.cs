@@ -119,6 +119,13 @@ internal static partial class NativeMethods
     internal static partial uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 
     [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool SetForegroundWindow(IntPtr hWnd);
+
+    [LibraryImport("user32.dll")]
+    internal static partial IntPtr SetFocus(IntPtr hWnd);
+
+    [LibraryImport("user32.dll")]
     internal static partial IntPtr MonitorFromWindow(IntPtr hWnd, uint flags);
 
     [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]

@@ -77,7 +77,7 @@ The installed copy turns on **Start with Windows** after its first successful si
 | Action | Result |
 | --- | --- |
 | Hover | Tooltip with full title, time range, calendar, overlapping events, last sync time |
-| Click | Opens the event in Google Calendar (or signs in / opens the setup folder, if that's what it's asking for) |
+| Click | Shows a flyout with what's on now and the next 5 events; click one to open it in Google Calendar. If it's asking you to sign in or set up, clicking does that instead. Click outside or press Esc to close. |
 | Shift + drag | Moves it left/right; the offset is remembered |
 | Right-click | Refresh now · Open Google Calendar · Start with Windows · Reset position · Sign out · Exit |
 

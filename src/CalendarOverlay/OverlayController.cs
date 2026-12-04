@@ -353,6 +353,23 @@ internal sealed class OverlayController
                 return;
         }
 
-        OverlayWindow.OpenUrl(_shownEvent?.HtmlLink ?? "https://calendar.google.com/calendar/r/day");
+        // Left click toggles the agenda flyout (what's on now plus the next few events).
+        if (_window.IsAgendaOpen)
+        {
+            _window.CloseAgenda();
+            return;
+        }
+
+        var now = _time.GetUtcNow();
+        var tz = TimeZoneInfo.Local;
+        var culture = CultureInfo.CurrentCulture;
+        var rows = Agenda.Build(_events, now, tz, culture);
+
+        var footer = _lastSuccess is { } ls
+            ? $"Synced {TimeZoneInfo.ConvertTime(ls, tz).ToString("t", culture)}"
+            : "Not synced yet";
+        if (_status is Status.FetchFailed) footer = "Offline · " + footer;
+
+        _window.ShowAgenda(rows, footer);
     }
 }
