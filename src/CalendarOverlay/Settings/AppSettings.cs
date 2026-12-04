@@ -32,13 +32,21 @@ internal sealed class AppSettings
         try
         {
             if (File.Exists(AppPaths.SettingsFile))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(AppPaths.SettingsFile), JsonOptions) ?? new();
+                return Parse(File.ReadAllText(AppPaths.SettingsFile));
         }
         catch (Exception ex)
         {
             Log.Write($"Settings unreadable, using defaults: {ex.Message}");
         }
         return new AppSettings();
+    }
+
+    /// <summary>A null list (e.g. <c>"ExcludedCalendarIds": null</c> typed by hand) reads as empty.</summary>
+    internal static AppSettings Parse(string json)
+    {
+        var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new();
+        settings.ExcludedCalendarIds ??= [];
+        return settings;
     }
 
     public void Save()

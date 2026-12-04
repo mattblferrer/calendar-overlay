@@ -54,8 +54,10 @@ Settings/, Startup/    settings.json, paths, log, HKCU Run autostart
 
 **Fetching and filtering** (`Calendar/`)
 - All calendars that are selected and not hidden in Google Calendar, minus `ExcludedCalendarIds`. `SingleEvents=true`, window now−12h to now+7d.
-- Drop all-day events, `cancelled`, events the user declined (`Self` attendee), and `workingLocation`/`birthday` types. Dedupe the same meeting across calendars.
-- Fetch every `RefreshMinutes` (5), on resume from sleep and when the network returns; re-render every 5 s. On failure keep the cached list and dim the text (stale); auth failure shows "sign in required" and clicking signs in.
+- Drop all-day events, `cancelled`, events the user declined (`Self` attendee), and `workingLocation`/`birthday` types. Dedupe the same meeting across calendars (iCalUID + start). Each calendar's copy has its own `Self`, so a meeting declined on any copy is dropped from all of them.
+- Page through `Events.List` (`NextPageToken`). A calendar that answers 404, or 403 for access, is skipped; a 403 rate-limit/quota reason fails the whole fetch so the cache is kept instead of losing that calendar's events.
+- Fetch every `RefreshMinutes` (5), on resume from sleep and when the network returns; re-render every 5 s. On failure keep the cached list and dim the text (stale); auth failure shows "sign in required" and clicking signs in. Never synced and offline shows "Calendar: offline", not "No upcoming events".
+- One Google operation at a time (the controller's `_gate`): a refresh that finds sign-in or a fetch running is skipped; sign-out cancels the running one and waits for it, so a late result can't undo it.
 - Strip color: the event's own color, else its calendar's. The API reports Google's *classic* palette; `GoogleColors` maps it to the website's modern shades. Custom colors pass through.
 
 **Window behavior** (`OverlayWindow`, `TaskbarTracker`)
@@ -72,6 +74,8 @@ Settings/, Startup/    settings.json, paths, log, HKCU Run autostart
 - A press on the overlay while the menu is open closes it on the press; that press's release must not reopen the menu or open the flyout. This is detected by watching `ContextMenu.IsOpen` (the open menu holds mouse capture and its `Closed` event doesn't fire if the release reopens it). Don't replace it with a timing window.
 - The menu is opened manually in `ContextMenuOpening` (WPF's default places it at the cursor). Menu and flyout sit 12 DIP above the taskbar, right-aligned with the overlay.
 - The flyout activates (so Esc and outside clicks work), closes on `Deactivated`, Esc, or a second click on the overlay.
+- Right-click with the flyout open closes the flyout *before* opening the menu. Closing it from the menu's `Opened` instead makes Windows activate another app right after the menu takes the foreground, and the menu flashes shut.
+- The foreground hook's callback is queued, so it re-checks `GetForegroundWindow()` and only closes the popups if another process still has the foreground.
 
 **Autostart**
 - On by default after the first sign-in, only for the installed copy in `%LOCALAPPDATA%\Programs\CalendarOverlay`. The installed copy repoints a Run entry that points at another build (e.g. `bin\Debug`).

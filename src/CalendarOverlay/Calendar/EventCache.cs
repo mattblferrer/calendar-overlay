@@ -13,7 +13,7 @@ internal static class EventCache
         try
         {
             if (!File.Exists(AppPaths.CacheFile)) return null;
-            return JsonSerializer.Deserialize<EventCacheData>(File.ReadAllText(AppPaths.CacheFile));
+            return Parse(File.ReadAllText(AppPaths.CacheFile));
         }
         catch (Exception ex)
         {
@@ -21,6 +21,12 @@ internal static class EventCache
             return null;
         }
     }
+
+    /// <summary>A missing or null event list (hand-edited file) reads as empty rather than breaking rendering.</summary>
+    internal static EventCacheData? Parse(string json) =>
+        JsonSerializer.Deserialize<EventCacheData>(json) is { } data
+            ? data with { Events = data.Events?.Where(e => e is not null).ToList() ?? [] }
+            : null;
 
     public static void Save(EventCacheData data)
     {

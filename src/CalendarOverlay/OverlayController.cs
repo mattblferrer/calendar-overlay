@@ -35,8 +35,12 @@ internal sealed class OverlayController
     private DateTimeOffset? _lastSuccess;
     private Status _status = Status.Starting;
     private string? _lastError;
-    private bool _busy;
     private CalendarEvent? _shownEvent;
+
+    // One Google operation at a time: sign-in, fetch or sign-out. A refresh that finds one running is skipped.
+    // Sign-out cancels the running one and waits for it, so a late result can't undo the sign-out.
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private CancellationTokenSource? _operationCts;
 
     public OverlayController(OverlayWindow window, AppSettings settings, TimeProvider time)
     {
@@ -53,7 +57,7 @@ internal sealed class OverlayController
 
         _window.Clicked += OnClicked;
         _window.RefreshRequested += async () => await RefreshAsync();
-        _window.SignOutRequested += async () => await SignOutAsync();
+        _window.SignOutRequested += async () => await SignOutAsync(clearData: true);
 
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         SystemEvents.TimeChanged += OnTimeChanged;
@@ -89,8 +93,7 @@ internal sealed class OverlayController
 
     private async Task SignInAndRefreshAsync()
     {
-        if (_busy) return;
-        _busy = true;
+        if (!_gate.Wait(0)) return;
         try
         {
             if (GoogleCalendarSource.FindCredentialsFile() is null)
@@ -101,6 +104,7 @@ internal sealed class OverlayController
 
             SetStatus(Status.SigningIn);
             using var cts = new CancellationTokenSource(SignInTimeout);
+            _operationCts = cts;
             await _source.SignInAsync(cts.Token);
 
             EnableAutoStartByDefault();
@@ -124,7 +128,8 @@ internal sealed class OverlayController
         }
         finally
         {
-            _busy = false;
+            _operationCts = null;
+            _gate.Release();
         }
 
         await RefreshAsync();
@@ -132,7 +137,7 @@ internal sealed class OverlayController
 
     private async Task RefreshAsync()
     {
-        if (_busy) return;
+        if (_gate.CurrentCount == 0) return;
         if (!_source.IsSignedIn)
         {
             // Credentials may have been added since the last attempt; don't pop a browser unprompted
@@ -142,10 +147,11 @@ internal sealed class OverlayController
             return;
         }
 
-        _busy = true;
+        if (!_gate.Wait(0)) return;
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            _operationCts = cts;
             var now = _time.GetUtcNow();
             var events = await _source.FetchAsync(now, cts.Token);
             _events = events;
@@ -169,17 +175,35 @@ internal sealed class OverlayController
         }
         finally
         {
-            _busy = false;
+            _operationCts = null;
+            _gate.Release();
         }
     }
 
-    private async Task SignOutAsync()
+    /// <summary>
+    /// Deletes the token. With <paramref name="clearData"/> (the menu's Sign out) the events and cache go too;
+    /// without it (re-signing in after the token died) the last events stay on screen, dimmed.
+    /// </summary>
+    private async Task SignOutAsync(bool clearData)
     {
-        await _source.SignOutAsync();
-        _events = [];
-        _lastSuccess = null;
-        EventCache.Delete();
-        SetStatus(Status.AuthRequired);
+        _operationCts?.Cancel(); // a sign-in waiting on the browser, or a fetch in flight
+        await _gate.WaitAsync();
+        try
+        {
+            await _source.SignOutAsync();
+            if (clearData)
+            {
+                _events = [];
+                _lastSuccess = null;
+                EventCache.Delete();
+            }
+            _lastError = null;
+            SetStatus(Status.AuthRequired);
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     private void EnableAutoStartByDefault() // runs after every successful sign-in
@@ -272,6 +296,13 @@ internal sealed class OverlayController
                     _window.SetContent(new DisplayText("Calendar: sign in required", "", ""),
                         "Click to sign in to Google Calendar." + ErrorSuffix(), stale: true);
                     return;
+                case Status.FetchFailed when _lastSuccess is null:
+                    // Never synced and can't reach Google (e.g. autostart before Wi-Fi is up). Don't claim the
+                    // calendar is empty.
+                    _shownEvent = null;
+                    _window.SetContent(new DisplayText("Calendar: offline", "", ""),
+                        "Couldn't reach Google Calendar. It retries on its own, or click to try now." + ErrorSuffix(), stale: true);
+                    return;
                 case Status.Starting or Status.SigningIn when _lastSuccess is null:
                     _shownEvent = null;
                     _window.SetContent(new DisplayText("Calendar: signing in…", "", ""),
@@ -348,8 +379,12 @@ internal sealed class OverlayController
                 return;
             case Status.AuthRequired:
                 // Drop the dead token so the broker goes to the browser instead of reusing it.
-                await _source.SignOutAsync();
+                await SignOutAsync(clearData: false);
                 await SignInAndRefreshAsync();
+                return;
+            case Status.FetchFailed when _lastSuccess is null:
+                if (_source.IsSignedIn) await RefreshAsync();
+                else await SignInAndRefreshAsync();
                 return;
         }
 

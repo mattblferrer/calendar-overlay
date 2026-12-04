@@ -141,5 +141,6 @@ tests/CalendarOverlay.Tests/        xUnit tests for selection, formatting, filte
 
 - **Overlay is in the wrong spot.** Shift+drag it, or check `overlay.log`. If it says `TrayNotifyWnd unusable; using fallback offset`, this Windows build doesn't expose the tray window, and the overlay falls back to a fixed offset from the right edge.
 - **It disappeared.** Check `overlay.log` for a `Placement:` line. The reason shown there (e.g. `fullscreen app (ClassName)`) says why it hid itself.
+- **"Calendar: offline".** It hasn't synced yet and can't reach Google (for example, Windows started it before Wi-Fi connected). It retries on its own when the network comes back; click it to try right away.
 - **"Calendar: sign in required".** Your token was revoked or expired. Click the overlay to sign in again. If this keeps happening about once a week, Google is expiring the token. Google's docs don't say whether Personal mode tokens expire the way Testing-mode tokens do after 7 days.
 - **Sign-in says the app isn't available to your account.** A Personal mode app only accepts the Google account that created the project. Sign in with that account, or share your calendars with it.

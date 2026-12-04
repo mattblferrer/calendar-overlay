@@ -64,6 +64,9 @@ public partial class OverlayWindow : Window
         Root.MouseLeave += (_, _) => { if (!_dragging) Hover.Background = Brushes.Transparent; };
         Root.MouseLeftButtonDown += OnMouseLeftButtonDown;
         Root.MouseMove += OnMouseMove;
+        // Capture can be taken away mid-drag (Alt-Tab, Win+D, a UAC prompt) and the button-up then goes elsewhere.
+        // End the drag there too, or the overlay would keep following the mouse with no button held.
+        Root.LostMouseCapture += (_, _) => EndDrag();
         Root.MouseLeftButtonUp += OnMouseLeftButtonUp;
         Root.ContextMenu = BuildContextMenu();
         // Open the menu ourselves: WPF's built-in right-click handling places it at the cursor and
@@ -74,6 +77,11 @@ public partial class OverlayWindow : Window
             if (ConsumeMenuDismissPress()) return; // this right-click closed the menu; don't reopen it
             if (Root.ContextMenu is { IsOpen: false } menu)
             {
+                // Close the flyout first, the normal way (focus goes back to the previous app), and only then open
+                // the menu, which takes the foreground just as it does with no flyout open. Opening the menu while
+                // the flyout is active deactivates the flyout; it closes and Windows activates some other window,
+                // which closes the menu again (a flash).
+                CloseAgenda();
                 menu.PlacementTarget = Root;
                 menu.Placement = PlacementMode.Top;
                 menu.IsOpen = true;
@@ -162,8 +170,14 @@ public partial class OverlayWindow : Window
         // the way taskbar menus close. (Own-process changes are skipped, so opening them doesn't trigger this.)
         _winEventProc = (_, _, _, _, _, _, _) => Dispatcher.BeginInvoke(() =>
         {
-            if (Root.ContextMenu is { IsOpen: true } menu) menu.IsOpen = false;
-            CloseAgenda();
+            // The callback is queued, so the foreground may already be back with us (e.g. the menu just took it
+            // from another app). Only close if another process still has it.
+            var fg = GetForegroundWindow();
+            if (fg != IntPtr.Zero && !AgendaWindow.IsOwnProcess(fg))
+            {
+                if (Root.ContextMenu is { IsOpen: true } menu) menu.IsOpen = false;
+                CloseAgenda();
+            }
             UpdatePlacement();
         }, DispatcherPriority.Background);
         _winEventHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _winEventProc, 0, 0,
@@ -310,14 +324,20 @@ public partial class OverlayWindow : Window
         UpdatePlacement();
     }
 
+    private void EndDrag()
+    {
+        if (!_dragging) return;
+        _dragging = false; // first: releasing capture raises LostMouseCapture, which calls this again
+        if (Root.IsMouseCaptured) Root.ReleaseMouseCapture();
+        if (!Root.IsMouseOver) Hover.Background = Brushes.Transparent;
+        _settings.Save();
+    }
+
     private void OnMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (_dragging)
         {
-            _dragging = false;
-            Root.ReleaseMouseCapture();
-            if (!Root.IsMouseOver) Hover.Background = Brushes.Transparent;
-            _settings.Save();
+            EndDrag();
             e.Handled = true;
             return;
         }
@@ -394,7 +414,6 @@ public partial class OverlayWindow : Window
         {
             menu.HorizontalOffset = Root.ActualWidth - menu.ActualWidth + MenuShadowMarginDip;
             _autoStartItem.IsChecked = AutoStart.IsEnabled;
-            CloseAgenda();
 
             // The overlay never takes focus, so a click in another app wouldn't reach this menu and it would stay
             // open. Like tray icon menus, bring it to the foreground: then a click anywhere else takes the

@@ -97,27 +97,8 @@ internal sealed class GoogleCalendarSource
             var timeMin = now.AddHours(-12);
             var timeMax = now.AddDays(7);
 
-            var perCalendar = await Task.WhenAll(calendars.Select(async cal =>
-            {
-                try
-                {
-                    return await ListEventsAsync(service, cal, palette, timeMin, timeMax, ct);
-                }
-                catch (GoogleApiException ex) when (ex.HttpStatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
-                {
-                    // One unreadable calendar shouldn't hide the others.
-                    Log.Write($"Skipping calendar '{cal.Summary}': {ex.HttpStatusCode}");
-                    return [];
-                }
-            }));
-
-            // The same meeting can show up on several calendars (yours plus a shared one); keep one copy.
-            return perCalendar
-                .SelectMany(x => x)
-                .GroupBy(x => (x.Key, x.Event.Start))
-                .Select(g => g.First().Event)
-                .OrderBy(e => e.Start)
-                .ToList();
+            var perCalendar = await Task.WhenAll(calendars.Select(cal => ListCalendarEventsAsync(service, cal, timeMin, timeMax, ct)));
+            return BuildEvents(perCalendar, palette);
         }
         catch (TokenResponseException ex)
         {
@@ -180,41 +161,107 @@ internal sealed class GoogleCalendarSource
                 ? c
                 : calendarColor);
 
-    private static async Task<List<(string Key, CalendarEvent Event)>> ListEventsAsync(
-        CalendarService service, CalendarListEntry cal, IReadOnlyDictionary<string, string>? palette,
-        DateTimeOffset timeMin, DateTimeOffset timeMax, CancellationToken ct)
+    /// <summary>One calendar's raw events. A calendar we can't read is skipped (empty) rather than failing the fetch.</summary>
+    private static async Task<(CalendarListEntry Calendar, IList<Event> Items)> ListCalendarEventsAsync(
+        CalendarService service, CalendarListEntry cal, DateTimeOffset timeMin, DateTimeOffset timeMax, CancellationToken ct)
     {
-        var req = service.Events.List(cal.Id);
-        req.SingleEvents = true; // expand recurring events into instances
-        req.OrderBy = EventsResource.ListRequest.OrderByEnum.StartTime;
-        req.TimeMinDateTimeOffset = timeMin;
-        req.TimeMaxDateTimeOffset = timeMax;
-        req.MaxResults = 100;
-        req.ShowDeleted = false;
-
-        var events = await req.ExecuteAsync(ct);
-        var calendarName = cal.SummaryOverride ?? cal.Summary ?? cal.Id;
-        var calendarColor = cal.BackgroundColor; // the color the user picked for this calendar, "#rrggbb"
-        var result = new List<(string, CalendarEvent)>();
-
-        foreach (var e in events.Items ?? [])
+        try
         {
-            if (!ShouldShow(e)) continue;
-            var start = e.Start.DateTimeDateTimeOffset!.Value;
-            var end = e.End?.DateTimeDateTimeOffset ?? start;
-            result.Add((e.ICalUID ?? e.Id, new CalendarEvent(e.Id, e.Summary ?? "", start, end, calendarName, e.HtmlLink,
-                ResolveColor(e.ColorId, palette, calendarColor))));
+            return (cal, await ListEventsAsync(service, cal.Id, timeMin, timeMax, ct));
         }
+        catch (GoogleApiException ex) when (IsUnreadableCalendar(ex.HttpStatusCode, ex.Error?.Errors?.FirstOrDefault()?.Reason))
+        {
+            // One unreadable calendar shouldn't hide the others.
+            Log.Write($"Skipping calendar '{cal.Summary}': {ex.HttpStatusCode}");
+            return (cal, []);
+        }
+    }
+
+    /// <summary>
+    /// True when the calendar itself can't be read (gone, or no access), so skipping it is right. Google also
+    /// answers 403 when we're going too fast; that has to fail the whole fetch instead, so the cached list
+    /// (with that calendar's events) is kept and the text dims, rather than the events silently vanishing.
+    /// </summary>
+    internal static bool IsUnreadableCalendar(HttpStatusCode status, string? reason) => status switch
+    {
+        HttpStatusCode.NotFound => true,
+        HttpStatusCode.Forbidden => reason is not ("rateLimitExceeded" or "userRateLimitExceeded"
+            or "quotaExceeded" or "dailyLimitExceeded"),
+        _ => false,
+    };
+
+    private static async Task<List<Event>> ListEventsAsync(
+        CalendarService service, string calendarId, DateTimeOffset timeMin, DateTimeOffset timeMax, CancellationToken ct)
+    {
+        var result = new List<Event>();
+        string? pageToken = null;
+        do
+        {
+            var req = service.Events.List(calendarId);
+            req.SingleEvents = true; // expand recurring events into instances
+            req.OrderBy = EventsResource.ListRequest.OrderByEnum.StartTime;
+            req.TimeMinDateTimeOffset = timeMin;
+            req.TimeMaxDateTimeOffset = timeMax;
+            req.MaxResults = 250;
+            req.ShowDeleted = false;
+            req.PageToken = pageToken;
+            var page = await req.ExecuteAsync(ct);
+            result.AddRange(page.Items ?? []);
+            pageToken = page.NextPageToken; // a busy calendar can have more than one page in 7 days
+        } while (pageToken is not null);
         return result;
     }
+
+    /// <summary>
+    /// Turns each calendar's raw events into what the overlay shows: filtered, colored, one copy per meeting.
+    /// </summary>
+    internal static List<CalendarEvent> BuildEvents(
+        IReadOnlyList<(CalendarListEntry Calendar, IList<Event> Items)> perCalendar, IReadOnlyDictionary<string, string>? palette)
+    {
+        // Each calendar's copy of a meeting has its own "self" attendee, so a teammate's copy of a meeting you
+        // declined looks accepted. If any copy you can see is declined by you, drop them all.
+        var declined = perCalendar
+            .SelectMany(c => c.Items)
+            .Where(e => IsDeclinedBySelf(e) && e.Start?.DateTimeDateTimeOffset is not null)
+            .Select(e => (MeetingKey(e), e.Start.DateTimeDateTimeOffset!.Value))
+            .ToHashSet();
+
+        var result = new List<(string Key, CalendarEvent Event)>();
+        foreach (var (cal, items) in perCalendar)
+        {
+            var calendarName = cal.SummaryOverride ?? cal.Summary ?? cal.Id;
+            var calendarColor = cal.BackgroundColor; // the color the user picked for this calendar, "#rrggbb"
+            foreach (var e in items)
+            {
+                if (!ShouldShow(e)) continue;
+                var start = e.Start.DateTimeDateTimeOffset!.Value;
+                if (declined.Contains((MeetingKey(e), start))) continue;
+                var end = e.End?.DateTimeDateTimeOffset ?? start;
+                result.Add((MeetingKey(e), new CalendarEvent(e.Id, e.Summary ?? "", start, end, calendarName, e.HtmlLink,
+                    ResolveColor(e.ColorId, palette, calendarColor))));
+            }
+        }
+
+        // The same meeting can show up on several calendars (yours plus a shared one); keep one copy.
+        return result
+            .GroupBy(x => (x.Key, x.Event.Start))
+            .Select(g => g.First().Event)
+            .OrderBy(e => e.Start)
+            .ToList();
+    }
+
+    /// <summary>Identifies one occurrence across calendars, together with its start time.</summary>
+    private static string MeetingKey(Event e) => e.ICalUID ?? e.Id;
+
+    private static bool IsDeclinedBySelf(Event e) =>
+        e.Attendees?.FirstOrDefault(a => a.Self == true)?.ResponseStatus == "declined";
 
     internal static bool ShouldShow(Event e)
     {
         if (e.Start?.DateTimeDateTimeOffset is null) return false; // all-day
         if (e.Status == "cancelled") return false;
         if (e.EventType is not null && SkippedEventTypes.Contains(e.EventType)) return false;
-        var self = e.Attendees?.FirstOrDefault(a => a.Self == true);
-        if (self?.ResponseStatus == "declined") return false;
+        if (IsDeclinedBySelf(e)) return false;
         return true;
     }
 }
