@@ -1,5 +1,7 @@
 # Calendar Overlay
 
+[![CI](https://github.com/mattblferrer/calendar-overlay/actions/workflows/ci.yml/badge.svg)](https://github.com/mattblferrer/calendar-overlay/actions/workflows/ci.yml)
+
 A small Windows 11 overlay that sits on the taskbar, just left of the system tray, and shows your current Google Calendar event, or the next one:
 
 ```
@@ -80,6 +82,15 @@ dotnet publish src/CalendarOverlay -c Release -r win-x64 --self-contained false 
 
 The installed copy turns on **Start with Windows** after its first successful sign-in. You can turn it off from the right-click menu. If it was turned on from a `dotnet run` build, the installed copy points it back at itself the next time it starts.
 
+### Continuous integration
+
+Every push, every pull request into `main`, and a manual **Run workflow** trigger the [CI workflow](.github/workflows/ci.yml) on a Windows runner. It builds the solution in Release, runs the tests, and publishes the exe with the same flags as the install command above. The run page shows a test summary and a code coverage summary.
+
+Each run keeps two artifacts:
+
+- **`CalendarOverlay-win-x64`**: the published `CalendarOverlay.exe`. To use it instead of building locally, extract it into `%LOCALAPPDATA%\Programs\CalendarOverlay\`. It needs the .NET 10 Desktop Runtime and your own `credentials.json`, the same as a local build.
+- **`test-results`**: the `.trx` test results, the raw coverage file and an HTML coverage report.
+
 ## Using it
 
 | Action | Result |
@@ -125,6 +136,8 @@ Restart the app after editing it by hand.
 CalendarOverlay.slnx                solution (src + tests)
 .claude/
   CLAUDE.md                         guidance for working on the code: architecture, behavior rules, workflow
+.github/workflows/
+  ci.yml                            GitHub Actions: build, test, coverage, publish on every push
 docs/
   code_review.md                    log of code reviews and their findings
 src/CalendarOverlay/

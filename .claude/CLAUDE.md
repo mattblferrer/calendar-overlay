@@ -90,6 +90,7 @@ Settings/, Startup/    settings.json, paths, log, HKCU Run autostart
 
 - Commits: no `Co-Authored-By: Claude` or other Claude attribution. Work on a branch, fast-forward merge into `main`, and only push when asked.
 - Before merging: `dotnet test` passes, and the installed copy is republished and checked if the change is visible.
+- CI (`.github/workflows/ci.yml`, `windows-latest`) builds, tests (with a TRX and coverage summary) and publishes the exe as an artifact on every push, on PRs into `main` and on manual runs. Keep it green. If the publish command, solution or project paths change, update the workflow too.
 - **Code reviews are recorded in [`docs/code_review.md`](../docs/code_review.md).** Append an entry for every review (date, scope, findings with severity and status). Update the status when a finding is fixed or dismissed.
 
 ## Testing

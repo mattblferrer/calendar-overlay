@@ -4,6 +4,8 @@ obj/
 *.user
 TestResults/
 publish/
+coverage/
+.nuget/
 
 # OAuth client + tokens must never be committed
 credentials.json
