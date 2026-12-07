@@ -40,6 +40,13 @@ public class ReleaseTests
         Assert.Null(Updates.Parse("[]", Current));
     }
 
+    [Fact]
+    public void Update_checker_initializes()
+    {
+        // Runs the type initializer (all static fields). Their order once made it throw at the first real check.
+        Assert.True(Updates.Current >= new Version(1, 0, 0));
+    }
+
     [Theory]
     [InlineData(@"C:\src\calendar-overlay\src\CalendarOverlay\bin\Debug\net10.0-windows\CalendarOverlay.exe", true)]
     [InlineData(@"C:\src\calendar-overlay\src\CalendarOverlay\BIN\Release\net10.0-windows\win-x64\publish\CalendarOverlay.exe", true)]

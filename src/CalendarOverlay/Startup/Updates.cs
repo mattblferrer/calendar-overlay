@@ -17,10 +17,10 @@ internal static class Updates
     private const string LatestReleaseApi = "https://api.github.com/repos/mattblferrer/calendar-overlay/releases/latest";
     private const string ReleasePagePrefix = "https://github.com/mattblferrer/calendar-overlay/releases/";
 
-    private static readonly HttpClient Http = CreateClient();
-
-    /// <summary>This build's version (major.minor.patch).</summary>
+    /// <summary>This build's version (major.minor.patch). Declared before Http, which uses it.</summary>
     public static Version Current { get; } = Trim(typeof(Updates).Assembly.GetName().Version ?? new Version(0, 0, 0));
+
+    private static readonly HttpClient Http = CreateClient();
 
     private static HttpClient CreateClient()
     {
@@ -37,6 +37,11 @@ internal static class Updates
         {
             var json = await Http.GetStringAsync(LatestReleaseApi, ct);
             return Parse(json, Current);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            Log.Write("Update check: no releases published yet");
+            return null;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {

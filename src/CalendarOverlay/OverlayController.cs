@@ -362,6 +362,10 @@ internal sealed class OverlayController : ISettingsHost
             var update = await Updates.CheckAsync(CancellationToken.None);
             if (_settings.CheckForUpdates) SetUpdate(update); // may have been turned off meanwhile
         }
+        catch (Exception ex)
+        {
+            Log.Write($"Update check failed: {ex}"); // never worth an error on screen
+        }
         finally
         {
             _checkingForUpdate = false;
