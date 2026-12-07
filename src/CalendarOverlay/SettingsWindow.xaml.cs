@@ -38,6 +38,9 @@ public partial class SettingsWindow : Window
     private bool _loading; // filling controls from settings; their change events must not save
     private bool _saving;  // our own change is being announced; don't reload over what the user is editing
     private List<CalendarInfo>? _listedCalendars;
+    private readonly StackPanel[] _pages;
+    // The page last shown, so reopening the window during the same run goes back to it.
+    private static int s_lastPage;
 
     internal SettingsWindow(AppSettings settings, ISettingsHost host)
     {
@@ -45,6 +48,11 @@ public partial class SettingsWindow : Window
         _host = host;
         InitializeComponent();
         Height = Math.Min(Height, SystemParameters.WorkArea.Height - 48);
+
+        // Same order as the sidebar items in XAML.
+        _pages = [TaskbarPage, AppearancePage, FlyoutPage, CalendarsPage, GeneralPage, AccountPage, AboutPage];
+        Nav.SelectionChanged += (_, _) => ShowPage(Nav.SelectedIndex);
+        Nav.SelectedIndex = Math.Clamp(s_lastPage, 0, _pages.Length - 1);
 
         Fill(TimeStyleBox, (TimeStyle.Countdown, "Countdown (25m left)"), (TimeStyle.Clock, "Clock time (until 2:30 PM)"));
         Fill(LookAheadBox, (LookAhead.Any, "Any time"), (LookAhead.Next24Hours, "Next 24 hours"), (LookAhead.Today, "Today only"));
@@ -115,6 +123,16 @@ public partial class SettingsWindow : Window
             try { Process.Start(new ProcessStartInfo(AppPaths.LogFile) { UseShellExecute = true }); }
             catch (Exception ex) { Log.Write($"Couldn't open the log: {ex.Message}"); }
         };
+    }
+
+    private void ShowPage(int index)
+    {
+        if (index < 0) return;
+        s_lastPage = index;
+        for (var i = 0; i < _pages.Length; i++)
+            _pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
+        PageTitle.Text = Nav.Items[index] is ListBoxItem item ? AutomationProperties.GetName(item) : "";
+        PageScroller.ScrollToTop();
     }
 
     /// <summary>Shows the current values (also after a setting changed outside this window).</summary>

@@ -106,9 +106,9 @@ It hides itself while a fullscreen app (video, game, presentation) is in front (
 
 ### Settings
 
-Right-click → **Settings**. Changes apply and save right away.
+Right-click → **Settings**. It has a page per section, picked from the sidebar on the left. Changes apply and save right away.
 
-| Section | Setting | Default |
+| Page | Setting | Default |
 | --- | --- | --- |
 | Taskbar | **Time format:** countdown (`25m left`, `in 1h 10m`) or clock time (`until 2:30 PM`, `at 3:00 PM`) | Countdown |
 | | **Show free time:** when nothing is on, `Free for 1h 10m` instead of the next event (hover to see it) | Off |
@@ -125,7 +125,8 @@ Right-click → **Settings**. Changes apply and save right away.
 | | **Clicking an event:** opens it in Google Calendar, or joins the meeting (Meet, or a Zoom/Teams link added through Google Calendar) when there is one | Google Calendar |
 | Calendars | **Invitations you haven't answered:** show, show dimmed, or hide | Show |
 | | **Check for changes:** every 1 to 60 minutes | 5 minutes |
-| | **Calendars to show:** a checkbox per calendar. Calendars unchecked in Google Calendar are greyed out unless you tick **include them** | Those checked in Google Calendar |
+| | **Include calendars unchecked in Google Calendar:** lets you pick those too | Off |
+| | **Calendars to show:** a checkbox per calendar | Those checked in Google Calendar |
 | General | **Start with Windows** (also in the right-click menu) | On, for the installed copy |
 | Account | Which Google account is signed in; **Sign in** / **Sign out** | |
 | About | Version; **Open data folder**, **Open log** | |
