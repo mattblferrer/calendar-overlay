@@ -1,0 +1,59 @@
+name: Release
+
+# Push a version tag to publish a release:  git tag v1.2.3 && git push origin v1.2.3
+# Builds and tests like CI, then attaches one self-contained CalendarOverlay.exe (no .NET install needed) to a
+# GitHub Release. Running that exe offers to install itself, or to replace an older installed copy.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write # create the release
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Version from tag
+        id: version
+        run: |
+          $tag = '${{ github.ref_name }}'
+          if ($tag -notmatch '^v(\d+\.\d+\.\d+)$') { throw "Tag '$tag' isn't vMAJOR.MINOR.PATCH (e.g. v1.2.3)" }
+          "version=$($Matches[1])" >> $env:GITHUB_OUTPUT
+
+      - name: Test
+        run: dotnet test CalendarOverlay.slnx -c Release
+
+      # Self-contained so it runs without installing .NET; compressed to keep the download small.
+      - name: Publish
+        run: >
+          dotnet publish src/CalendarOverlay -c Release -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:DebugType=none
+          -p:Version=${{ steps.version.outputs.version }}
+          -o publish
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create '${{ github.ref_name }}' publish/CalendarOverlay.exe
+          --title 'Calendar Overlay ${{ steps.version.outputs.version }}'
+          --generate-notes

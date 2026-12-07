@@ -35,7 +35,17 @@ Windows 11 has no supported way to put custom content *inside* the taskbar, so t
   - whatever you filter out in Settings → Filters: events shown as free, Focus time, Out of office, or titles containing words you choose (`Lunch`, `Hold`). Hidden events don't count as what's on now.
 - It fetches from Google every 5 minutes (change it in Settings) and right after waking from sleep. The countdown updates locally between fetches. If Google can't be reached, it keeps showing the last good data, dimmed.
 
-## Setup
+## Install
+
+1. Download `CalendarOverlay.exe` from the [latest release](https://github.com/mattblferrer/calendar-overlay/releases/latest). It's one file and doesn't need .NET installed.
+2. Run it. It offers to install itself in `%LOCALAPPDATA%\Programs\CalendarOverlay` (no administrator rights needed). Choose **No** to run it from where it is instead.
+3. The setup guide opens and walks you through connecting your Google Calendar: your own free Google Cloud project, its client file, and signing in (see [step 2 below](#2-create-your-own-google-oauth-client-one-time) for what it involves).
+
+It turns on **Start with Windows** after you sign in. Once a day it checks GitHub for a newer release; when there is one, the right-click menu and **Settings → About** say so. Download the new exe and run it: it replaces the installed copy (closing it first) and keeps your settings and sign-in.
+
+Windows SmartScreen may warn about an unrecognized app the first time, because the exe isn't code-signed. Choose **More info → Run anyway**.
+
+## Build from source
 
 ### 1. Install the .NET 10 SDK
 
@@ -88,6 +98,17 @@ dotnet publish src/CalendarOverlay -c Release -r win-x64 --self-contained false 
 
 The installed copy turns on **Start with Windows** after its first successful sign-in. You can turn it off from the right-click menu or **Settings**. If it was turned on from a `dotnet run` build, the installed copy points it back at itself the next time it starts.
 
+### Releases
+
+Push a version tag to publish one:
+
+```powershell
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+The [release workflow](.github/workflows/release.yml) runs the tests, publishes a single self-contained `CalendarOverlay.exe` (no .NET install needed, about 60 MB) with that version, and attaches it to a new GitHub Release with generated notes. Tags must look like `vMAJOR.MINOR.PATCH`. Between releases, the project file's `<Version>` is what local builds report.
+
 ### Continuous integration
 
 Every push, every pull request into `main`, and a manual **Run workflow** trigger the [CI workflow](.github/workflows/ci.yml) on a Windows runner. It builds the solution in Release, runs the tests, and publishes the exe with the same flags as the install command above. The run page shows a test summary and a code coverage summary.
@@ -104,7 +125,7 @@ Each run keeps two artifacts:
 | Hover | Tooltip with full title, time range, calendar, location, overlapping events, last sync time |
 | Click | Shows a flyout with what's on now and the next 5 events (change the number in **Settings**), with their locations; click one to open it in Google Calendar. Clicking **Join** opens the meeting instead. If it says `setup needed`, clicking opens the setup guide; if it asks you to sign in, clicking signs in. Click outside or press Esc to close. |
 | Shift + drag | Moves it left/right; the offset is remembered |
-| Right-click | Refresh now · Open Google Calendar · Show event time · Start with Windows · Reset position · Settings · Sign out · Exit |
+| Right-click | Update available (when there is one) · Refresh now · Open Google Calendar · Show event time · Start with Windows · Reset position · Settings · Sign out · Exit |
 
 It hides itself while a fullscreen app (video, game, presentation) is in front (unless you turn that off in Settings), and while an auto-hidden taskbar is tucked away. Start, Search, Alt-Tab and Task View don't hide it.
 
@@ -137,7 +158,8 @@ Right-click → **Settings**. It has a page per section, picked from the sidebar
 | | **Hide events whose title contains:** words or phrases separated by commas, any case | None |
 | General | **Start with Windows** (also in the right-click menu) | On, for the installed copy |
 | Account | Which Google account is signed in; **Sign in** / **Sign out**; **Open setup guide** | |
-| About | Version; **Open data folder**, **Open log** | |
+| About | Version; **Open data folder**, **Open log**; **Download** when a newer release is out | |
+| | **Check for updates:** once a day, asks GitHub for the latest release (nothing about you is sent) | On |
 
 The calendar list comes from the last sync, so it's there offline too. Changing it syncs again right away.
 
@@ -178,6 +200,7 @@ Everything lives in `%LOCALAPPDATA%\CalendarOverlay\`, and none of it is in the 
   "HideOutOfOffice": false,
   "HiddenKeywords": ["Lunch", "Hold"],
   "HideInFullscreen": true,
+  "CheckForUpdates": true,
   "UpcomingEventCount": 5
 }
 ```
@@ -192,6 +215,7 @@ CalendarOverlay.slnx                solution (src + tests)
   CLAUDE.md                         guidance for working on the code: architecture, behavior rules, workflow
 .github/workflows/
   ci.yml                            GitHub Actions: build, test, coverage, publish on every push
+  release.yml                       on a vX.Y.Z tag: test, publish a self-contained exe, create the GitHub Release
 docs/
   code_review.md                    log of code reviews and their findings
 src/CalendarOverlay/
@@ -218,6 +242,8 @@ src/CalendarOverlay/
   Core/GoogleColors.cs              maps Google's API colors to the shades the website shows
   Settings/                         settings.json, data paths, log
   Startup/AutoStart.cs              Start with Windows (HKCU Run key)
+  Startup/Installer.cs              a downloaded exe installs itself (or replaces an older installed copy)
+  Startup/Updates.cs                daily check of GitHub's latest release
   Assets/CalendarOverlay.ico        app icon (exe, Settings window)
 tools/make_icon.py                  draws the app icon (Python + Pillow); rerun after changing it
 tests/CalendarOverlay.Tests/        xUnit tests for selection, formatting, filtering, colors, flyout rows, tooltip, client file check
@@ -225,6 +251,7 @@ tests/CalendarOverlay.Tests/        xUnit tests for selection, formatting, filte
 
 ## Troubleshooting
 
+- **Installing says the running copy didn't close.** Copies from before the self-installer can't be asked to close. Right-click the overlay → **Exit**, then run the new exe again.
 - **"Calendar: setup needed".** There's no `credentials.json` yet. Click the overlay to open the setup guide.
 - **Overlay is in the wrong spot.** Shift+drag it, or check `overlay.log`. If it says `TrayNotifyWnd unusable; using fallback offset`, this Windows build doesn't expose the tray window, and the overlay falls back to a fixed offset from the right edge.
 - **It disappeared.** Check `overlay.log` for a `Placement:` line. The reason shown there (e.g. `fullscreen app (ClassName)`) says why it hid itself.

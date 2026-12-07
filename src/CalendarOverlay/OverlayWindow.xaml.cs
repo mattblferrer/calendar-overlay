@@ -502,6 +502,12 @@ public partial class OverlayWindow : Window
             return item;
         }
 
+        // First, when the daily check found a newer release (SetUpdate).
+        _updateItem = Item("Update available", () => { if (_updateUrl is { } url) OpenUrl(url); });
+        _updateSeparator = new Separator();
+        menu.Items.Add(_updateSeparator);
+        ShowUpdateItem();
+
         Item("Refresh now", () => RefreshRequested?.Invoke());
         Item("Open Google Calendar", () => OpenUrl("https://calendar.google.com/calendar/r/day"));
         menu.Items.Add(new Separator());
@@ -579,6 +585,27 @@ public partial class OverlayWindow : Window
             });
         };
         return menu;
+    }
+
+    private MenuItem? _updateItem;
+    private Separator? _updateSeparator;
+    private string? _updateVersion, _updateUrl;
+
+    /// <summary>A newer release: an "Update available" item at the top of the right-click menu opens its page.</summary>
+    internal void SetUpdate(string? version, string? url)
+    {
+        _updateVersion = version;
+        _updateUrl = url;
+        ShowUpdateItem();
+    }
+
+    private void ShowUpdateItem()
+    {
+        if (_updateItem is null || _updateSeparator is null) return;
+        var show = _updateUrl is not null ? Visibility.Visible : Visibility.Collapsed;
+        _updateItem.Header = $"Update available: {_updateVersion}";
+        _updateItem.Visibility = show;
+        _updateSeparator.Visibility = show;
     }
 
     /// <summary>One of our normal windows (Settings, setup guide), not the overlay, the flyout or a popup.</summary>

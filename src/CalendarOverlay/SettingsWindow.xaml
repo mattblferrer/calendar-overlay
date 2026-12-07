@@ -375,6 +375,18 @@
             </StackPanel>
 
             <StackPanel x:Name="AboutPage" Style="{StaticResource Page}">
+            <!-- Shown when the daily check finds a newer release. -->
+            <Border x:Name="UpdateCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                <DockPanel>
+                    <Button x:Name="DownloadUpdateButton" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0"
+                            Content="Download" Style="{DynamicResource AccentButtonStyle}" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="UpdateTitle" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}"
+                                   Text="Download CalendarOverlay.exe from the release page and run it. It replaces this version and keeps your settings and sign-in." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
             <Border Style="{StaticResource Card}">
                 <DockPanel>
                     <StackPanel Style="{StaticResource CardControl}" Orientation="Horizontal">
@@ -384,6 +396,16 @@
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="Calendar Overlay" Style="{StaticResource CardTitle}" />
                         <TextBlock x:Name="VersionText" Style="{StaticResource CardDescription}" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <CheckBox x:Name="CheckUpdatesBox" Style="{StaticResource CardCheck}" AutomationProperties.Name="Check for updates" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Check for updates" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}"
+                                   Text="Once a day, asks GitHub whether there's a newer release. Nothing about you or your calendar is sent." />
                     </StackPanel>
                 </DockPanel>
             </Border>

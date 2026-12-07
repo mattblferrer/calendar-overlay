@@ -22,8 +22,6 @@ internal sealed class OverlayController : ISettingsHost
     private enum Status { Starting, NoCredentials, SigningIn, AuthRequired, Ok, FetchFailed }
 
     private static readonly TimeSpan SignInTimeout = TimeSpan.FromMinutes(5);
-    private static readonly string InstallDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "CalendarOverlay");
 
     private readonly OverlayWindow _window;
     private readonly AppSettings _settings;
@@ -33,6 +31,9 @@ internal sealed class OverlayController : ISettingsHost
     private readonly DispatcherTimer _fetchTimer;
 
     private readonly DispatcherTimer _settingsRefetch;
+    // First update check a minute after starting (not competing with sign-in), then once a day.
+    private readonly DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromMinutes(1) };
+    private AvailableUpdate? _update;
 
     private List<CalendarEvent> _events = [];
     private List<CalendarInfo> _calendars = [];
@@ -71,6 +72,11 @@ internal sealed class OverlayController : ISettingsHost
             _settingsRefetch.Stop();
             await RefreshAsync(queueIfBusy: true);
         };
+        _updateTimer.Tick += async (_, _) =>
+        {
+            _updateTimer.Interval = TimeSpan.FromHours(24);
+            await CheckForUpdateAsync();
+        };
 
         _window.Clicked += OnClicked;
         _window.RefreshRequested += async () => await RefreshAsync();
@@ -95,6 +101,7 @@ internal sealed class OverlayController : ISettingsHost
 
         _renderTimer.Start();
         _fetchTimer.Start();
+        _updateTimer.Start();
         Render();
 
         // Not set up: show the setup guide. Set up but signed out, the overlay says "sign in required" instead.
@@ -109,6 +116,7 @@ internal sealed class OverlayController : ISettingsHost
         _renderTimer.Stop();
         _fetchTimer.Stop();
         _settingsRefetch.Stop();
+        _updateTimer.Stop();
         _settings.Changed -= OnSettingsChanged;
         _settingsWindow?.Close();
         _setupWindow?.Close();
@@ -262,8 +270,7 @@ internal sealed class OverlayController : ISettingsHost
     private void EnableAutoStartByDefault() // runs after every successful sign-in
     {
         // Only for the installed copy; a dev build in bin\Debug shouldn't register itself.
-        var exeDir = Path.GetDirectoryName(Environment.ProcessPath) ?? "";
-        if (!exeDir.TrimEnd('\\').Equals(InstallDir, StringComparison.OrdinalIgnoreCase)) return;
+        if (!Installer.IsInstalledCopy) return;
         try
         {
             if (_settings.AutoStartInitialized)
@@ -334,8 +341,43 @@ internal sealed class OverlayController : ISettingsHost
             _settingsRefetch.Stop();
             _settingsRefetch.Start();
         }
+        if (what.HasFlag(SettingsChange.General))
+        {
+            if (!_settings.CheckForUpdates) SetUpdate(null);
+            else if (_update is null) _ = CheckForUpdateAsync();
+        }
         Render();
     }
+
+    // ---------------------------------------------------------------- updates
+
+    private bool _checkingForUpdate;
+
+    private async Task CheckForUpdateAsync()
+    {
+        if (!_settings.CheckForUpdates || _checkingForUpdate) return;
+        _checkingForUpdate = true;
+        try
+        {
+            var update = await Updates.CheckAsync(CancellationToken.None);
+            if (_settings.CheckForUpdates) SetUpdate(update); // may have been turned off meanwhile
+        }
+        finally
+        {
+            _checkingForUpdate = false;
+        }
+    }
+
+    private void SetUpdate(AvailableUpdate? update)
+    {
+        if (update == _update) return;
+        _update = update;
+        if (update is not null) Log.Write($"Update available: {update.Version.ToString(3)}");
+        _window.SetUpdate(update?.Version.ToString(3), update?.Url);
+        StateChanged?.Invoke();
+    }
+
+    public AvailableUpdate? AvailableUpdate => _update;
 
     private void Render()
     {

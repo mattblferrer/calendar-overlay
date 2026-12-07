@@ -105,6 +105,9 @@ internal sealed class AppSettings
     /// <summary>How many upcoming events the click flyout lists, besides the ones in progress.</summary>
     public int UpcomingEventCount { get; set; } = Agenda.DefaultUpcomingCount;
 
+    /// <summary>Check GitHub once a day for a newer release (Settings → About).</summary>
+    public bool CheckForUpdates { get; set; } = true;
+
     /// <summary>Set once autostart has been enabled by default, so turning it off sticks.</summary>
     public bool AutoStartInitialized { get; set; }
 

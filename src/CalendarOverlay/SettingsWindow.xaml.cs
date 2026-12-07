@@ -34,6 +34,8 @@ internal interface ISettingsHost
     /// <summary>The setup guide saved a client file; <paramref name="newClient"/> if it's a different client than before.</summary>
     void ClientFileChanged(bool newClient);
     void OpenSetup();
+    /// <summary>A newer release found by the daily check, if any.</summary>
+    AvailableUpdate? AvailableUpdate { get; }
 }
 
 /// <summary>
@@ -104,6 +106,8 @@ public partial class SettingsWindow : Window
         OnChecked(OverlapBox, v => _settings.ShowOverlapCount = v, SettingsChange.Display);
         OnChecked(FullscreenBox, v => _settings.HideInFullscreen = v, SettingsChange.Placement);
         OnChecked(IncludeHiddenBox, v => _settings.IncludeHiddenCalendars = v, SettingsChange.Fetch);
+        OnChecked(CheckUpdatesBox, v => _settings.CheckForUpdates = v, SettingsChange.General);
+        DownloadUpdateButton.Click += (_, _) => { if (_host.AvailableUpdate is { } u) OverlayWindow.OpenUrl(u.Url); };
         OnChecked(HideFreeBox, v => _settings.HideShownAsFree = v, SettingsChange.Display);
         OnChecked(HideFocusBox, v => _settings.HideFocusTime = v, SettingsChange.Display);
         OnChecked(HideOutOfOfficeBox, v => _settings.HideOutOfOffice = v, SettingsChange.Display);
@@ -179,6 +183,7 @@ public partial class SettingsWindow : Window
             OverlapBox.IsChecked = _settings.ShowOverlapCount;
             FullscreenBox.IsChecked = _settings.HideInFullscreen;
             IncludeHiddenBox.IsChecked = _settings.IncludeHiddenCalendars;
+            CheckUpdatesBox.IsChecked = _settings.CheckForUpdates;
             HideFreeBox.IsChecked = _settings.HideShownAsFree;
             HideFocusBox.IsChecked = _settings.HideFocusTime;
             HideOutOfOfficeBox.IsChecked = _settings.HideOutOfOffice;
@@ -208,6 +213,8 @@ public partial class SettingsWindow : Window
         AccountText.Text = _host.AccountStatus;
         SignOutButton.Visibility = _host.IsSignedIn ? Visibility.Visible : Visibility.Collapsed;
         SignInButton.Visibility = _host.IsSignedIn ? Visibility.Collapsed : Visibility.Visible;
+        UpdateCard.Visibility = _host.AvailableUpdate is null ? Visibility.Collapsed : Visibility.Visible;
+        if (_host.AvailableUpdate is { } update) UpdateTitle.Text = $"Version {update.Version.ToString(3)} is available";
         BuildCalendarList(force: false);
     }
 
