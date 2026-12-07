@@ -44,4 +44,14 @@ public class CredentialsFileTests
     [InlineData("""{ "installed": "x" }""")]
     public void Other_files_are_rejected(string json) =>
         Assert.NotNull(CredentialsFile.Problem(json));
+
+    [Fact]
+    public void Client_id_tells_clients_apart()
+    {
+        // Replacing the file with a different client clears the sign-in made with the old one.
+        Assert.Equal("123-abc", CredentialsFile.ClientId("""{ "installed": { "client_id": "123-abc", "client_secret": "s" } }"""));
+        Assert.Null(CredentialsFile.ClientId("""{ "web": { "client_id": "123-abc" } }"""));
+        Assert.Null(CredentialsFile.ClientId("not json"));
+        Assert.Null(CredentialsFile.ClientId("[]"));
+    }
 }

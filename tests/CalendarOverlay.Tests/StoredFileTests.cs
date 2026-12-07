@@ -82,6 +82,19 @@ public class StoredFileTests
         Assert.Equal(10, s.RefreshMinutes);
     }
 
+    [Theory]
+    [InlineData("""{ "x": { "y": 1 } }""")]
+    [InlineData("""[ "Dark", 2 ]""")]
+    [InlineData("true")]
+    [InlineData("null")]
+    public void Enum_with_the_wrong_kind_of_value_resets_only_that_setting(string themeValue)
+    {
+        var s = AppSettings.Parse($$"""{ "Theme": {{themeValue}}, "RefreshMinutes": 7, "TimeStyle": "Clock" }""");
+        Assert.Equal(CalendarOverlay.Core.OverlayTheme.System, s.Theme);
+        Assert.Equal(7, s.RefreshMinutes);
+        Assert.Equal(CalendarOverlay.Core.TimeStyle.Clock, s.TimeStyle);
+    }
+
     [Fact]
     public void Cache_from_an_older_version_has_no_calendars()
     {

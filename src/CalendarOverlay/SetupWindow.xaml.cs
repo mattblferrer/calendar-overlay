@@ -58,7 +58,12 @@ public partial class SetupWindow : Window
         SignInButton.Click += (_, _) =>
         {
             _signInAttempted = true;
-            _host.SignIn();
+            _host.SignIn(); // while one is waiting on the browser, this starts it over
+        };
+        SignOutButton.Click += (_, _) =>
+        {
+            _signInAttempted = false;
+            _host.SignOut();
         };
         OpenSettingsButton.Click += (_, _) => OpenSettingsRequested?.Invoke();
 
@@ -134,10 +139,13 @@ public partial class SetupWindow : Window
             ClientStatus.Text = "Added. To replace it, choose another file.";
 
         var signingIn = _host.IsSigningIn;
-        SignInButton.IsEnabled = HasClientFile && !signingIn && !_host.IsSignedIn;
-        SignInButton.Content = _host.IsSignedIn ? "Signed in" : "Sign in with Google";
+        SignInButton.Visibility = _host.IsSignedIn ? Visibility.Collapsed : Visibility.Visible;
+        SignInButton.IsEnabled = HasClientFile;
+        // A closed browser tab would otherwise leave the sign-in waiting for minutes; this starts it over.
+        SignInButton.Content = signingIn ? "Restart sign-in" : "Sign in with Google";
+        SignOutButton.Visibility = _host.IsSignedIn ? Visibility.Visible : Visibility.Collapsed;
         SignInStatus.Text = !HasClientFile ? "Add the client file first (step 4)."
-            : signingIn ? "Waiting for you to finish in your browser…"
+            : signingIn ? "Waiting for you to finish in your browser. Closed it? Restart sign-in."
             : _host.AccountStatus;
         SignInHint.Visibility = _signInAttempted && !signingIn && !_host.IsSignedIn ? Visibility.Visible : Visibility.Collapsed;
 
@@ -190,10 +198,10 @@ public partial class SetupWindow : Window
         };
         if (dialog.ShowDialog(this) != true) return;
 
-        var problem = CredentialsFile.Import(dialog.FileName);
+        var problem = CredentialsFile.Import(dialog.FileName, out var newClient);
         _clientMessage = true;
         ClientStatus.Text = problem ?? "Added. You can delete the downloaded copy.";
-        _host.ClientFileChanged();
+        if (problem is null) _host.ClientFileChanged(newClient);
         Refresh();
         if (problem is null) Nav.SelectedIndex = SignInIndex;
     }

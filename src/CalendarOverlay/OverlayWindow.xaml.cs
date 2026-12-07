@@ -402,7 +402,7 @@ public partial class OverlayWindow : Window
         var scale = GetDpiForWindow(_hwnd) / 96.0;
         var deltaPx = PointToScreen(e.GetPosition(this)).X - _dragStartScreenX;
         // Dragging left (negative delta) increases the offset from the tray.
-        _settings.OffsetDip = Math.Max(-TrayGapDip, _dragStartOffset - deltaPx / scale);
+        _settings.OffsetDip = Math.Clamp(_dragStartOffset - deltaPx / scale, -TrayGapDip, AppSettings.MaxOffsetDip);
         UpdatePlacement();
     }
 
@@ -529,14 +529,25 @@ public partial class OverlayWindow : Window
         };
         menu.Closed += (_, _) =>
         {
-            // Closed by Esc or picking an item: give focus back to the app that had it.
-            var fg = GetForegroundWindow();
-            if (previousForeground != IntPtr.Zero && (fg == IntPtr.Zero || AgendaWindow.IsOwnProcess(fg)))
-                SetForegroundWindow(previousForeground);
+            // Closed by Esc or picking an item: give focus back to the app that had it. Deferred because a menu
+            // item's Click runs after the menu has closed: if it opened or restored one of our own windows
+            // (Settings, the setup guide), the focus stays there. Restoring first would leave our process without
+            // the foreground, and Windows then refuses to bring an existing (e.g. minimized) window forward.
+            var previous = previousForeground;
             previousForeground = IntPtr.Zero;
+            if (previous == IntPtr.Zero) return;
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+            {
+                var fg = GetForegroundWindow();
+                if (fg == IntPtr.Zero || (AgendaWindow.IsOwnProcess(fg) && !IsAppWindow(fg)))
+                    SetForegroundWindow(previous);
+            });
         };
         return menu;
     }
+
+    /// <summary>One of our normal windows (Settings, setup guide), not the overlay, the flyout or a popup.</summary>
+    private static bool IsAppWindow(IntPtr hwnd) => HwndSource.FromHwnd(hwnd)?.RootVisual is Window { ShowInTaskbar: true };
 
     /// <summary>True (once) if the menu was just closed by a press on the overlay whose release is now arriving.</summary>
     private bool ConsumeMenuDismissPress()

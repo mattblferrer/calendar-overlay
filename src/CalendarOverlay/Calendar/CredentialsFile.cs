@@ -43,12 +43,34 @@ internal static class CredentialsFile
     private static bool HasText(JsonElement obj, string name) =>
         obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString());
 
+    /// <summary>The client ID of a Desktop app client file, or null if it isn't one.</summary>
+    internal static string? ClientId(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("installed", out var installed)
+                && installed.ValueKind == JsonValueKind.Object
+                && installed.TryGetProperty("client_id", out var id)
+                && id.ValueKind == JsonValueKind.String
+                ? id.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// Checks the downloaded file and copies it into place, replacing any earlier one. Returns null on success,
-    /// otherwise what went wrong. The file's contents are never logged.
+    /// otherwise what went wrong. <paramref name="newClient"/> is set when it replaced a different client (so a
+    /// sign-in made with the old one no longer fits). The file's contents are never logged.
     /// </summary>
-    public static string? Import(string sourcePath)
+    public static string? Import(string sourcePath, out bool newClient)
     {
+        newClient = false;
         try
         {
             var info = new FileInfo(sourcePath);
@@ -57,6 +79,9 @@ internal static class CredentialsFile
 
             var json = File.ReadAllText(sourcePath);
             if (Problem(json) is { } problem) return problem;
+
+            var oldId = File.Exists(AppPaths.CredentialsFile) ? ClientId(File.ReadAllText(AppPaths.CredentialsFile)) : null;
+            newClient = oldId != ClientId(json);
 
             AppPaths.EnsureDataDir();
             var tmp = AppPaths.CredentialsFile + ".tmp";
@@ -67,6 +92,7 @@ internal static class CredentialsFile
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            newClient = false; // nothing was replaced
             Log.Write($"Couldn't save the client file: {ex.Message}");
             return $"Couldn't save the file: {ex.Message}";
         }

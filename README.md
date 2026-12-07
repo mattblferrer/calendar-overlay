@@ -43,7 +43,7 @@ winget install Microsoft.DotNet.SDK.10
 
 ### 2. Create your own Google OAuth client (one time)
 
-The app walks you through this itself: when it starts with no `credentials.json` or no sign-in, it opens a **setup guide** with these same steps, links to each Google Cloud page, a button that copies the client file you downloaded into place (and catches a Web client or service account key picked by mistake), and a **Sign in with Google** button. You can open it again from **Settings → Account**. The steps below are the same thing by hand.
+The app walks you through this itself: when it starts with no `credentials.json`, it opens a **setup guide** with these same steps, links to each Google Cloud page, a button that copies the client file you downloaded into place (and catches a Web client or service account key picked by mistake), and a **Sign in with Google** button. You can open it again from **Settings → Account**, for example to set up a new project for another account; choosing a different client file signs you out of the old one. The steps below are the same thing by hand.
 
 > **Everyone who runs this needs their own Google Cloud project.** No OAuth client ships with the app, and the app only reads `credentials.json` from your own `%LOCALAPPDATA%`. Don't share your `credentials.json`, and don't ask to borrow someone else's. That way your sign-ins and API usage go through your project only. It's free for personal use.
 
@@ -70,7 +70,7 @@ dotnet test
 dotnet run --project src/CalendarOverlay
 ```
 
-The first run opens the setup guide; its **Sign in with Google** button opens your browser. The app never opens the browser on its own. After that, the token is stored in `%LOCALAPPDATA%\CalendarOverlay\token\` and is refreshed silently.
+The first run opens the setup guide; its **Sign in with Google** button opens your browser. The app never opens the browser on its own. If you close the browser tab before finishing, the button turns into **Restart sign-in**. After that, the token is stored in `%LOCALAPPDATA%\CalendarOverlay\token\` and is refreshed silently.
 
 ### 4. Install (start with Windows)
 

@@ -133,6 +133,9 @@
                             <DockPanel>
                                 <Button x:Name="SignInButton" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0"
                                         Content="Sign in with Google" Style="{DynamicResource AccentButtonStyle}" />
+                                <!-- Signed in: start over, e.g. with another account (which needs its own project). -->
+                                <Button x:Name="SignOutButton" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0"
+                                        Content="Sign out" Visibility="Collapsed" />
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock Text="Google account" Style="{StaticResource CardTitle}" />
                                     <TextBlock x:Name="SignInStatus" Style="{StaticResource CardDescription}" />

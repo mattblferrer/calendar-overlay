@@ -168,13 +168,18 @@ internal sealed class AppSettings
 
         private sealed class Converter<T> : JsonConverter<T> where T : struct, Enum
         {
-            public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-                reader.TokenType switch
+            public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            {
+                var value = reader.TokenType switch
                 {
                     JsonTokenType.String when Enum.TryParse<T>(reader.GetString(), ignoreCase: true, out var v) && Enum.IsDefined(v) => v,
                     JsonTokenType.Number when reader.TryGetInt32(out var n) && Enum.IsDefined(typeof(T), n) => (T)Enum.ToObject(typeof(T), n),
                     _ => default,
                 };
+                // An object or array has to be read to its end, or the serializer rejects the whole file.
+                reader.Skip();
+                return value;
+            }
 
             public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
                 writer.WriteStringValue(value.ToString());

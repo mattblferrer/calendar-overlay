@@ -25,11 +25,14 @@ internal interface ISettingsHost
     string AccountStatus { get; }
     /// <summary>Sign-in state, account or calendar list changed.</summary>
     event Action? StateChanged;
-    /// <summary>Signs in, opening the browser if there's no stored sign-in. Without a client file, opens the setup guide.</summary>
+    /// <summary>
+    /// Signs in, opening the browser if there's no stored sign-in; while one is waiting on the browser, starts it
+    /// over. Without a client file, opens the setup guide.
+    /// </summary>
     void SignIn();
     void SignOut();
-    /// <summary>The setup guide saved a new client file.</summary>
-    void ClientFileChanged();
+    /// <summary>The setup guide saved a client file; <paramref name="newClient"/> if it's a different client than before.</summary>
+    void ClientFileChanged(bool newClient);
     void OpenSetup();
 }
 

@@ -97,9 +97,9 @@ internal sealed class OverlayController : ISettingsHost
         _fetchTimer.Start();
         Render();
 
-        // Not set up or never signed in: show the setup guide. The browser only opens when the user clicks Sign in
-        // there (or on the overlay); a stored sign-in is reused silently.
-        if (GoogleCalendarSource.FindCredentialsFile() is null || !GoogleCalendarSource.HasStoredToken())
+        // Not set up: show the setup guide. Set up but signed out, the overlay says "sign in required" instead.
+        // The browser only opens when the user asks; a stored sign-in is reused silently.
+        if (GoogleCalendarSource.FindCredentialsFile() is null)
             OpenSetup();
         await SignInAndRefreshAsync(interactive: false);
     }
@@ -280,7 +280,7 @@ internal sealed class OverlayController : ISettingsHost
             }
             AutoStart.Set(true);
             _settings.AutoStartInitialized = true;
-            _settings.Save();
+            _settings.SaveAndNotify(SettingsChange.General);
             Log.Write("Autostart enabled");
         }
         catch (Exception ex)
@@ -516,16 +516,34 @@ internal sealed class OverlayController : ISettingsHost
             OpenSetup();
             return;
         }
+        // A sign-in still waiting on the browser (its tab closed, or left behind another window) holds the operation
+        // gate until it times out. Asking again cancels it and starts over.
+        if (_status is Status.SigningIn) await CancelRunningOperationAsync();
         // Only drop the token when it's dead (it would be reused instead of asking the browser). Offline at boot,
         // the stored token is fine and signing in just retries with it.
         if (_status is Status.AuthRequired) await SignOutAsync(clearData: false);
         await SignInAndRefreshAsync();
     }
 
+    private async Task CancelRunningOperationAsync()
+    {
+        _operationCts?.Cancel();
+        await _gate.WaitAsync(); // the cancelled operation releases it on its way out
+        _gate.Release();
+    }
+
     public async void SignOut() => await SignOutAsync(clearData: true);
 
-    public async void ClientFileChanged()
+    public async void ClientFileChanged(bool newClient)
     {
+        // A stored sign-in belongs to the client that made it; with a different client it would fail at the next
+        // token refresh. Drop it (and the old account's data) so the guide's Sign in starts fresh.
+        if (newClient && (_source.IsSignedIn || GoogleCalendarSource.HasStoredToken()))
+        {
+            Log.Write("New client file: signing out of the old client");
+            await SignOutAsync(clearData: true);
+            return;
+        }
         // Picks up the new file without opening the browser: the guide's Sign in step does that.
         if (_status is Status.NoCredentials) await SignInAndRefreshAsync(interactive: false);
         else StateChanged?.Invoke();

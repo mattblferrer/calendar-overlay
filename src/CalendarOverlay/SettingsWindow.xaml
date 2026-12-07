@@ -313,7 +313,7 @@
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="Setup guide" Style="{StaticResource CardTitle}" />
                         <TextBlock Style="{StaticResource CardDescription}"
-                                   Text="Step by step: your own Google Cloud project, its client file, and signing in. Use it to set up again or switch accounts." />
+                                   Text="Step by step: your own Google Cloud project, its client file, and signing in. Use it to set up again, for example with a new project for another account." />
                     </StackPanel>
                 </DockPanel>
             </Border>
