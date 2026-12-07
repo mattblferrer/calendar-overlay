@@ -97,8 +97,11 @@ internal sealed class OverlayController : ISettingsHost
         _fetchTimer.Start();
         Render();
 
-        // First run opens the browser for consent; later runs reuse the stored token silently.
-        await SignInAndRefreshAsync();
+        // Not set up or never signed in: show the setup guide. The browser only opens when the user clicks Sign in
+        // there (or on the overlay); a stored sign-in is reused silently.
+        if (GoogleCalendarSource.FindCredentialsFile() is null || !GoogleCalendarSource.HasStoredToken())
+            OpenSetup();
+        await SignInAndRefreshAsync(interactive: false);
     }
 
     public void Stop()
@@ -108,6 +111,7 @@ internal sealed class OverlayController : ISettingsHost
         _settingsRefetch.Stop();
         _settings.Changed -= OnSettingsChanged;
         _settingsWindow?.Close();
+        _setupWindow?.Close();
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         SystemEvents.TimeChanged -= OnTimeChanged;
         NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
@@ -115,7 +119,10 @@ internal sealed class OverlayController : ISettingsHost
 
     // ---------------------------------------------------------------- fetching
 
-    private async Task SignInAndRefreshAsync()
+    /// <param name="interactive">
+    /// May open the browser. Otherwise only a stored sign-in is used; without one the overlay asks to sign in.
+    /// </param>
+    private async Task SignInAndRefreshAsync(bool interactive = true)
     {
         if (!_gate.Wait(0)) return;
         try
@@ -123,6 +130,11 @@ internal sealed class OverlayController : ISettingsHost
             if (GoogleCalendarSource.FindCredentialsFile() is null)
             {
                 SetStatus(Status.NoCredentials);
+                return;
+            }
+            if (!interactive && !GoogleCalendarSource.HasStoredToken())
+            {
+                SetStatus(Status.AuthRequired);
                 return;
             }
 
@@ -171,10 +183,9 @@ internal sealed class OverlayController : ISettingsHost
         }
         if (!_source.IsSignedIn)
         {
-            // Credentials may have been added since the last attempt; don't pop a browser unprompted
-            // unless this is the very first sign-in.
+            // Credentials may have been added since the last attempt. Never pop a browser unprompted.
             if (_status is Status.NoCredentials || (_status is not Status.AuthRequired && GoogleCalendarSource.HasStoredToken()))
-                await SignInAndRefreshAsync();
+                await SignInAndRefreshAsync(interactive: false);
             return;
         }
 
@@ -343,7 +354,7 @@ internal sealed class OverlayController : ISettingsHost
                 case Status.NoCredentials:
                     _shownEvent = null;
                     _window.SetContent(new DisplayText("Calendar: setup needed", "", ""),
-                        $"No credentials.json found.\nCreate an OAuth client in your own Google Cloud\nproject (see README) and save it in:\n{AppPaths.DataDir}\n\nClick to open that folder.", stale: true);
+                        "Calendar Overlay isn't connected to Google Calendar yet.\nClick to open the setup guide.", stale: true);
                     return;
                 case Status.AuthRequired:
                     _shownEvent = null;
@@ -424,7 +435,7 @@ internal sealed class OverlayController : ISettingsHost
         switch (_status)
         {
             case Status.NoCredentials:
-                OpenDataFolder();
+                OpenSetup();
                 return;
             case Status.AuthRequired:
                 // Drop the dead token so the broker goes to the browser instead of reusing it.
@@ -486,9 +497,11 @@ internal sealed class OverlayController : ISettingsHost
 
     public bool IsSignedIn => _source.IsSignedIn;
 
+    public bool IsSigningIn => _status is Status.SigningIn && !_source.IsSignedIn;
+
     public string AccountStatus => _status switch
     {
-        Status.NoCredentials => $"Setup needed: no credentials.json in {AppPaths.DataDir}",
+        Status.NoCredentials => "Not set up yet. The setup guide walks you through it.",
         Status.SigningIn or Status.Starting when !_source.IsSignedIn => "Signing in… finish in your browser",
         Status.AuthRequired => "Not signed in",
         _ when _source.IsSignedIn => _accountEmail is null ? "Signed in" : $"Signed in as {_accountEmail}",
@@ -498,9 +511,9 @@ internal sealed class OverlayController : ISettingsHost
     /// <summary>Same as clicking the overlay when it asks to sign in or set up.</summary>
     public async void SignIn()
     {
-        if (_status is Status.NoCredentials && GoogleCalendarSource.FindCredentialsFile() is null)
+        if (GoogleCalendarSource.FindCredentialsFile() is null)
         {
-            OpenDataFolder();
+            OpenSetup();
             return;
         }
         // Only drop the token when it's dead (it would be reused instead of asking the browser). Offline at boot,
@@ -510,6 +523,36 @@ internal sealed class OverlayController : ISettingsHost
     }
 
     public async void SignOut() => await SignOutAsync(clearData: true);
+
+    public async void ClientFileChanged()
+    {
+        // Picks up the new file without opening the browser: the guide's Sign in step does that.
+        if (_status is Status.NoCredentials) await SignInAndRefreshAsync(interactive: false);
+        else StateChanged?.Invoke();
+    }
+
+    // ---------------------------------------------------------------- setup guide
+
+    private SetupWindow? _setupWindow;
+
+    public void OpenSetup()
+    {
+        _window.CloseAgenda();
+        if (_setupWindow is { } open)
+        {
+            if (open.WindowState == System.Windows.WindowState.Minimized) open.WindowState = System.Windows.WindowState.Normal;
+            open.Activate();
+            return;
+        }
+
+        // No Owner, like Settings: the overlay is topmost.
+        var window = new SetupWindow(this);
+        window.OpenSettingsRequested += OpenSettings;
+        window.Closed += (_, _) => { if (ReferenceEquals(_setupWindow, window)) _setupWindow = null; };
+        _setupWindow = window;
+        window.Show();
+        window.Activate();
+    }
 
     internal static void OpenDataFolder()
     {

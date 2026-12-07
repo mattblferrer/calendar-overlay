@@ -15,88 +15,27 @@
       Laid out like Windows 11 Settings: categories in a sidebar, one page of cards at a time.
     -->
     <Window.Resources>
-        <!-- One row of settings, like a Windows 11 Settings card: text on the left, control on the right. -->
-        <Style x:Key="Card" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="Padding" Value="16,12" />
-            <Setter Property="Margin" Value="0,0,0,4" />
-            <Setter Property="MinHeight" Value="68" />
-        </Style>
-        <!-- Sidebar entry: rounded highlight on hover and selection, with the accent pill on the selected one. -->
-        <Style x:Key="NavItem" TargetType="ListBoxItem">
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ListBoxItem">
-                        <Grid Margin="0,2">
-                            <Border x:Name="Bg" CornerRadius="4" Height="36" Background="Transparent"
-                                    BorderThickness="1" BorderBrush="Transparent" />
-                            <Border x:Name="Pill" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left"
-                                    Margin="1,0,0,0" Background="{DynamicResource AccentFillColorDefaultBrush}" Visibility="Collapsed" />
-                            <ContentPresenter Margin="14,0,12,0" VerticalAlignment="Center" />
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
-                                <Setter TargetName="Pill" Property="Visibility" Value="Visible" />
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource FocusStrokeColorOuterBrush}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style x:Key="NavIcon" TargetType="TextBlock">
-            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
-            <Setter Property="FontSize" Value="16" />
-            <Setter Property="Width" Value="16" />
-            <Setter Property="Margin" Value="0,0,14,0" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-        </Style>
-        <Style x:Key="NavLabel" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="14" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-        </Style>
-        <!-- A page's cards. Only the selected page is visible. -->
-        <Style x:Key="Page" TargetType="StackPanel">
-            <Setter Property="Visibility" Value="Collapsed" />
-        </Style>
-        <Style x:Key="CardTitle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="14" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-        </Style>
-        <Style x:Key="CardDescription" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Margin" Value="0,2,0,0" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-        </Style>
-        <!-- The control on the right of a card. -->
-        <Style x:Key="CardControl" TargetType="FrameworkElement">
-            <Setter Property="DockPanel.Dock" Value="Right" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="Margin" Value="16,0,0,0" />
-        </Style>
-        <Style x:Key="CardCombo" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
-            <Setter Property="DockPanel.Dock" Value="Right" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="Margin" Value="16,0,0,0" />
-            <Setter Property="MinWidth" Value="180" />
-        </Style>
-        <Style x:Key="CardCheck" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
-            <Setter Property="DockPanel.Dock" Value="Right" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="Margin" Value="16,0,0,0" />
-            <Setter Property="MinWidth" Value="0" />
-        </Style>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/CalendarOverlay;component/WindowStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <!-- A page's cards. Only the selected page is visible. -->
+            <Style x:Key="Page" TargetType="StackPanel">
+                <Setter Property="Visibility" Value="Collapsed" />
+            </Style>
+            <Style x:Key="CardCombo" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+                <Setter Property="DockPanel.Dock" Value="Right" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Margin" Value="16,0,0,0" />
+                <Setter Property="MinWidth" Value="180" />
+            </Style>
+            <Style x:Key="CardCheck" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+                <Setter Property="DockPanel.Dock" Value="Right" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Margin" Value="16,0,0,0" />
+                <Setter Property="MinWidth" Value="0" />
+            </Style>
+        </ResourceDictionary>
     </Window.Resources>
 
     <Grid TextElement.FontFamily="Segoe UI Variable Text, Segoe UI">
@@ -158,7 +97,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <TextBlock x:Name="PageTitle" Grid.Row="0" FontSize="28" FontWeight="SemiBold" Margin="24,20,24,16" />
+            <TextBlock x:Name="PageTitle" Grid.Row="0" Style="{StaticResource PageTitle}" />
             <ScrollViewer x:Name="PageScroller" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <Grid Margin="24,0,24,24">
 
@@ -365,6 +304,16 @@
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="Google account" Style="{StaticResource CardTitle}" />
                         <TextBlock x:Name="AccountText" Style="{StaticResource CardDescription}" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <Button x:Name="SetupGuideButton" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0" Content="Open setup guide" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Setup guide" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}"
+                                   Text="Step by step: your own Google Cloud project, its client file, and signing in. Use it to set up again or switch accounts." />
                     </StackPanel>
                 </DockPanel>
             </Border>

@@ -19,12 +19,18 @@ internal interface ISettingsHost
     /// <summary>Every calendar from the last sync (empty before the first one).</summary>
     IReadOnlyList<CalendarInfo> Calendars { get; }
     bool IsSignedIn { get; }
+    /// <summary>Waiting for the user to finish signing in in the browser.</summary>
+    bool IsSigningIn { get; }
     /// <summary>One line for the Account card, e.g. "Signed in as …" or "Not signed in".</summary>
     string AccountStatus { get; }
     /// <summary>Sign-in state, account or calendar list changed.</summary>
     event Action? StateChanged;
+    /// <summary>Signs in, opening the browser if there's no stored sign-in. Without a client file, opens the setup guide.</summary>
     void SignIn();
     void SignOut();
+    /// <summary>The setup guide saved a new client file.</summary>
+    void ClientFileChanged();
+    void OpenSetup();
 }
 
 /// <summary>
@@ -116,6 +122,7 @@ public partial class SettingsWindow : Window
 
         SignInButton.Click += (_, _) => _host.SignIn();
         SignOutButton.Click += (_, _) => _host.SignOut();
+        SetupGuideButton.Click += (_, _) => _host.OpenSetup();
         OpenFolderButton.Click += (_, _) => OverlayController.OpenDataFolder();
         OpenLogButton.Click += (_, _) =>
         {
