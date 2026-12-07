@@ -8,6 +8,7 @@ namespace CalendarOverlay.Core;
 /// <param name="Relative">Short countdown on the right, e.g. "Now", "in 25m"; empty for events past 24 hours.</param>
 /// <param name="Link">What clicking the row opens: the meeting link or the event in Google Calendar (see <see cref="OpensMeeting"/>).</param>
 /// <param name="Dimmed">An unanswered invitation, and those are set to be dimmed.</param>
+/// <param name="Location">Where it is, on one line; null when the event has none.</param>
 public sealed record AgendaRow(
     string Title,
     string When,
@@ -17,7 +18,8 @@ public sealed record AgendaRow(
     string? Link,
     bool IsNow,
     bool Dimmed = false,
-    bool OpensMeeting = false);
+    bool OpensMeeting = false,
+    string? Location = null);
 
 public static class Agenda
 {
@@ -31,7 +33,8 @@ public static class Agenda
     /// <summary>
     /// Events in progress (soonest to end first), followed by the next <paramref name="upcomingCount"/>
     /// events that haven't started yet. Same interval rules as <see cref="EventSelector"/>:
-    /// start-inclusive, end-exclusive. Unanswered invitations are hidden or dimmed as set.
+    /// start-inclusive, end-exclusive. Unanswered invitations are hidden or dimmed as set, and the
+    /// <paramref name="filter"/>'s events are left out, as on the overlay.
     /// </summary>
     public static IReadOnlyList<AgendaRow> Build(
         IEnumerable<CalendarEvent> events,
@@ -40,9 +43,10 @@ public static class Agenda
         CultureInfo culture,
         int upcomingCount = DefaultUpcomingCount,
         EventClickAction clickAction = EventClickAction.OpenInCalendar,
-        UnansweredEvents unanswered = UnansweredEvents.Show)
+        UnansweredEvents unanswered = UnansweredEvents.Show,
+        EventFilter? filter = null)
     {
-        var list = OverlayView.Visible(events, unanswered);
+        var list = OverlayView.Visible(events, unanswered, filter);
 
         var current = list
             .Where(e => e.Start <= now && now < e.End)
@@ -71,8 +75,17 @@ public static class Agenda
                 join ? e.MeetingLink : e.HtmlLink,
                 isNow,
                 Dimmed: unanswered == UnansweredEvents.Dim && e.NeedsResponse,
-                OpensMeeting: join);
+                OpensMeeting: join,
+                Location: OneLine(e.Location));
         }
+    }
+
+    /// <summary>A location typed over several lines (an address), joined with commas; null if blank.</summary>
+    public static string? OneLine(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var parts = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return parts.Length == 0 ? null : string.Join(", ", parts);
     }
 
     /// <summary>"5:15 PM – 5:45 PM", prefixed with "Tomorrow, " or "Sat, " when not today.</summary>

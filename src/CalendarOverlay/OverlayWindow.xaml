@@ -38,6 +38,18 @@
                 <!-- Optional second row: the event's time range (ShowEventTime). Collapsed when empty. -->
                 <TextBlock x:Name="TimeText" Opacity="0.7" Visibility="Collapsed" />
             </StackPanel>
+            <!--
+              Join button for a meeting with a video link (JoinButtonMinutes). A Border, not a Button: the click goes
+              through the overlay's own mouse handling (menu dismissal, Shift+drag), which checks IsMouseOver.
+            -->
+            <Border x:Name="JoinButton" Margin="10,0,0,0" Padding="8,3" CornerRadius="4" VerticalAlignment="Center"
+                    Visibility="Collapsed" AutomationProperties.Name="Join meeting">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE714;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               VerticalAlignment="Center" Margin="0,1,6,0" />
+                    <TextBlock Text="Join" VerticalAlignment="Center" />
+                </StackPanel>
+            </Border>
         </StackPanel>
     </Grid>
 </Window>

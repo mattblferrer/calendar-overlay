@@ -72,6 +72,12 @@
                     <TextBlock Style="{StaticResource NavLabel}" Text="Calendars" />
                 </StackPanel>
             </ListBoxItem>
+            <ListBoxItem AutomationProperties.Name="Filters">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource NavIcon}" Text="&#xE71C;" />
+                    <TextBlock Style="{StaticResource NavLabel}" Text="Filters" />
+                </StackPanel>
+            </ListBoxItem>
             <ListBoxItem AutomationProperties.Name="General">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource NavIcon}" Text="&#xE713;" />
@@ -126,6 +132,15 @@
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="Heads-up before an event" Style="{StaticResource CardTitle}" />
                         <TextBlock Style="{StaticResource CardDescription}" Text="Tints the overlay in the event's color shortly before it starts." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <ComboBox x:Name="JoinBox" Style="{StaticResource CardCombo}" AutomationProperties.Name="Join button" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Join button" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="For a meeting with a Meet, Zoom or Teams link: a Join button on the overlay while it's on and shortly before it starts." />
                     </StackPanel>
                 </DockPanel>
             </Border>
@@ -244,15 +259,6 @@
             <StackPanel x:Name="CalendarsPage" Style="{StaticResource Page}">
             <Border Style="{StaticResource Card}">
                 <DockPanel>
-                    <ComboBox x:Name="UnansweredBox" Style="{StaticResource CardCombo}" AutomationProperties.Name="Invitations you haven't answered" />
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Invitations you haven't answered" Style="{StaticResource CardTitle}" />
-                        <TextBlock Style="{StaticResource CardDescription}" Text="Declined events are always left out." />
-                    </StackPanel>
-                </DockPanel>
-            </Border>
-            <Border Style="{StaticResource Card}">
-                <DockPanel>
                     <ComboBox x:Name="RefreshBox" Style="{StaticResource CardCombo}" AutomationProperties.Name="Check for changes" />
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="Check for changes" Style="{StaticResource CardTitle}" />
@@ -279,6 +285,54 @@
                 </StackPanel>
             </Border>
 
+            </StackPanel>
+
+            <StackPanel x:Name="FiltersPage" Style="{StaticResource Page}">
+            <TextBlock Style="{StaticResource CardDescription}" FontSize="13" Margin="2,0,0,12"
+                       Text="Hidden events stay off the overlay and the flyout, and don't count as what's on now." />
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <ComboBox x:Name="UnansweredBox" Style="{StaticResource CardCombo}" AutomationProperties.Name="Invitations you haven't answered" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Invitations you haven't answered" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="Declined events are always left out." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <CheckBox x:Name="HideFreeBox" Style="{StaticResource CardCheck}" AutomationProperties.Name="Hide events shown as free" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Hide events shown as free" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="Events set to “Show as: Free” in Google Calendar, like reminders or blocked-off time." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <CheckBox x:Name="HideFocusBox" Style="{StaticResource CardCheck}" AutomationProperties.Name="Hide focus time" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Hide focus time" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="Google Calendar's Focus time blocks." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <CheckBox x:Name="HideOutOfOfficeBox" Style="{StaticResource CardCheck}" AutomationProperties.Name="Hide out of office" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Hide out of office" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="Google Calendar's Out of office blocks." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Hide events whose title contains" Style="{StaticResource CardTitle}" />
+                    <TextBlock Style="{StaticResource CardDescription}" Text="Words or phrases separated by commas, in any case. For example: Lunch, Commute, Hold" />
+                    <TextBox x:Name="KeywordsBox" Margin="0,10,0,0" AutomationProperties.Name="Hide events whose title contains" />
+                </StackPanel>
+            </Border>
             </StackPanel>
 
             <StackPanel x:Name="GeneralPage" Style="{StaticResource Page}">

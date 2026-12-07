@@ -16,6 +16,7 @@ Windows 11 has no supported way to put custom content *inside* the taskbar, so t
 - **Now:** the event in progress, with time left. If several overlap, it shows the one ending soonest and adds `+N` for the others (they're listed in the tooltip).
 - **Next:** the soonest upcoming event, with a countdown. More than 24 hours away, it shows the day and time instead (`Mon 9:00 AM`).
 - **Options (in Settings):** clock times instead of countdowns (`until 2:30 PM`, `at 3:00 PM`), `Free for 1h 10m` instead of the next event, a colored heads-up a few minutes before an event, and `No more events today` instead of tomorrow's first event. See [Settings](#settings).
+- **Join button:** for a meeting with a Meet, Zoom or Teams link, a **Join** button appears on the overlay while it's on and from 10 minutes before it starts (change or turn off in Settings). Click it to open the meeting.
 - **Event time (optional):** turn on **Show event time** in the right-click menu to add a second row with the event's time range:
 
   ```
@@ -31,6 +32,7 @@ Windows 11 has no supported way to put custom content *inside* the taskbar, so t
   - working-location and birthday entries
   - calendars you've hidden in Google Calendar or unchecked in Settings
   - invitations you haven't answered, if you set them to be hidden
+  - whatever you filter out in Settings → Filters: events shown as free, Focus time, Out of office, or titles containing words you choose (`Lunch`, `Hold`). Hidden events don't count as what's on now.
 - It fetches from Google every 5 minutes (change it in Settings) and right after waking from sleep. The countdown updates locally between fetches. If Google can't be reached, it keeps showing the last good data, dimmed.
 
 ## Setup
@@ -99,8 +101,8 @@ Each run keeps two artifacts:
 
 | Action | Result |
 | --- | --- |
-| Hover | Tooltip with full title, time range, calendar, overlapping events, last sync time |
-| Click | Shows a flyout with what's on now and the next 5 events (change the number in **Settings**); click one to open it in Google Calendar. If it says `setup needed`, clicking opens the setup guide; if it asks you to sign in, clicking signs in. Click outside or press Esc to close. |
+| Hover | Tooltip with full title, time range, calendar, location, overlapping events, last sync time |
+| Click | Shows a flyout with what's on now and the next 5 events (change the number in **Settings**), with their locations; click one to open it in Google Calendar. Clicking **Join** opens the meeting instead. If it says `setup needed`, clicking opens the setup guide; if it asks you to sign in, clicking signs in. Click outside or press Esc to close. |
 | Shift + drag | Moves it left/right; the offset is remembered |
 | Right-click | Refresh now · Open Google Calendar · Show event time · Start with Windows · Reset position · Settings · Sign out · Exit |
 
@@ -115,6 +117,7 @@ Right-click → **Settings**. It has a page per section, picked from the sidebar
 | Taskbar | **Time format:** countdown (`25m left`, `in 1h 10m`) or clock time (`until 2:30 PM`, `at 3:00 PM`) | Countdown |
 | | **Show free time:** when nothing is on, `Free for 1h 10m` instead of the next event (hover to see it) | Off |
 | | **Heads-up before an event:** tints the overlay in the event's color 1 to 30 minutes before it starts | Off |
+| | **Join button:** off, or from 5, 10 or 15 minutes before a meeting with a video link starts until it ends | 10 minutes |
 | | **How far ahead to look:** any time, the next 24 hours, or today only. Later events show `No more events today` / `Nothing in the next 24 hours`; the flyout still lists them | Any time |
 | | **Show event time:** second row with the time range (also in the right-click menu) | Off |
 | | **Count overlapping events:** the `+N` | On |
@@ -125,10 +128,13 @@ Right-click → **Settings**. It has a page per section, picked from the sidebar
 | | **Distance from the tray** (same as Shift+drag), with **Reset** | 0 |
 | Flyout | **Upcoming events shown:** 1 to 10; events in progress are always listed too | 5 |
 | | **Clicking an event:** opens it in Google Calendar, or joins the meeting (Meet, or a Zoom/Teams link added through Google Calendar) when there is one | Google Calendar |
-| Calendars | **Invitations you haven't answered:** show, show dimmed, or hide | Show |
-| | **Check for changes:** every 1 to 60 minutes | 5 minutes |
+| Calendars | **Check for changes:** every 1 to 60 minutes | 5 minutes |
 | | **Include calendars unchecked in Google Calendar:** lets you pick those too | Off |
 | | **Calendars to show:** a checkbox per calendar | Those checked in Google Calendar |
+| Filters | **Invitations you haven't answered:** show, show dimmed, or hide | Show |
+| | **Hide events shown as free** ("Show as: Free" in Google Calendar) | Off |
+| | **Hide focus time** / **Hide out of office** (Google Calendar's own block types) | Off |
+| | **Hide events whose title contains:** words or phrases separated by commas, any case | None |
 | General | **Start with Windows** (also in the right-click menu) | On, for the installed copy |
 | Account | Which Google account is signed in; **Sign in** / **Sign out**; **Open setup guide** | |
 | About | Version; **Open data folder**, **Open log** | |
@@ -166,6 +172,11 @@ Everything lives in `%LOCALAPPDATA%\CalendarOverlay\`, and none of it is in the 
   "LookAhead": "Any",
   "UnansweredEvents": "Show",
   "EventClickAction": "OpenInCalendar",
+  "JoinButtonMinutes": 10,
+  "HideShownAsFree": false,
+  "HideFocusTime": false,
+  "HideOutOfOffice": false,
+  "HiddenKeywords": ["Lunch", "Hold"],
   "HideInFullscreen": true,
   "UpcomingEventCount": 5
 }
@@ -200,7 +211,8 @@ src/CalendarOverlay/
   Calendar/CredentialsFile.cs       checks and saves the client file picked in the setup guide
   Core/EventSelector.cs             pure Now/Next selection
   Core/DisplayFormatter.cs          pure text formatting
-  Core/OverlayView.cs               pure: applies the display settings (free time, heads-up, look-ahead, unanswered)
+  Core/OverlayView.cs               pure: applies the display settings (free time, heads-up, Join, look-ahead, unanswered)
+  Core/EventFilter.cs               pure: events hidden by Settings → Filters (shown as free, block types, keywords)
   Core/DisplayOptions.cs            the display settings and their enums
   Core/Agenda.cs                    pure flyout rows (now + next N)
   Core/GoogleColors.cs              maps Google's API colors to the shades the website shows

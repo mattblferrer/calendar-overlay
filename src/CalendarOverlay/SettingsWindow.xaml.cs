@@ -59,7 +59,7 @@ public partial class SettingsWindow : Window
         Height = Math.Min(Height, SystemParameters.WorkArea.Height - 48);
 
         // Same order as the sidebar items in XAML.
-        _pages = [TaskbarPage, AppearancePage, FlyoutPage, CalendarsPage, GeneralPage, AccountPage, AboutPage];
+        _pages = [TaskbarPage, AppearancePage, FlyoutPage, CalendarsPage, FiltersPage, GeneralPage, AccountPage, AboutPage];
         Nav.SelectionChanged += (_, _) => ShowPage(Nav.SelectedIndex);
         Nav.SelectedIndex = Math.Clamp(s_lastPage, 0, _pages.Length - 1);
 
@@ -90,6 +90,7 @@ public partial class SettingsWindow : Window
     {
         OnSelected<TimeStyle>(TimeStyleBox, v => _settings.TimeStyle = v, SettingsChange.Display);
         OnSelected<int>(HeadsUpBox, v => _settings.HeadsUpMinutes = v, SettingsChange.Display);
+        OnSelected<int>(JoinBox, v => _settings.JoinButtonMinutes = v, SettingsChange.Display);
         OnSelected<LookAhead>(LookAheadBox, v => _settings.LookAhead = v, SettingsChange.Display);
         OnSelected<OverlayTheme>(ThemeBox, v => _settings.Theme = v, SettingsChange.Theme);
         OnSelected<double>(FontSizeBox, v => _settings.FontSize = v, SettingsChange.Placement);
@@ -103,6 +104,12 @@ public partial class SettingsWindow : Window
         OnChecked(OverlapBox, v => _settings.ShowOverlapCount = v, SettingsChange.Display);
         OnChecked(FullscreenBox, v => _settings.HideInFullscreen = v, SettingsChange.Placement);
         OnChecked(IncludeHiddenBox, v => _settings.IncludeHiddenCalendars = v, SettingsChange.Fetch);
+        OnChecked(HideFreeBox, v => _settings.HideShownAsFree = v, SettingsChange.Display);
+        OnChecked(HideFocusBox, v => _settings.HideFocusTime = v, SettingsChange.Display);
+        OnChecked(HideOutOfOfficeBox, v => _settings.HideOutOfOffice = v, SettingsChange.Display);
+        // Saved when the box loses focus or on Enter, not on every keystroke (a half-typed word would hide things).
+        KeywordsBox.LostKeyboardFocus += (_, _) => CommitKeywords();
+        KeywordsBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) CommitKeywords(); };
         IncludeHiddenBox.Click += (_, _) => BuildCalendarList(force: true);
         AutoStartBox.Click += (_, _) => Save(() => AutoStart.SetByUser(AutoStartBox.IsChecked == true, _settings));
 
@@ -158,6 +165,8 @@ public partial class SettingsWindow : Window
             Select(UnansweredBox, _settings.UnansweredEvents);
             FillNumbers(HeadsUpBox, [0, 1, 2, 5, 10, 15, 30], _settings.HeadsUpMinutes,
                 n => n == 0 ? "Off" : n == 1 ? "1 minute before" : $"{n} minutes before");
+            FillNumbers(JoinBox, [0, 5, 10, 15], _settings.JoinButtonMinutes,
+                n => n == 0 ? "Off" : $"From {n} minutes before");
             FillNumbers(RefreshBox, [1, 2, 5, 10, 15, 30, 60], _settings.RefreshMinutes,
                 n => n == 1 ? "Every minute" : n == 60 ? "Every hour" : $"Every {n} minutes");
             FillNumbers(FontSizeBox, [10.0, 11, 12, 13, 14, 15, 16], _settings.FontSize,
@@ -170,6 +179,11 @@ public partial class SettingsWindow : Window
             OverlapBox.IsChecked = _settings.ShowOverlapCount;
             FullscreenBox.IsChecked = _settings.HideInFullscreen;
             IncludeHiddenBox.IsChecked = _settings.IncludeHiddenCalendars;
+            HideFreeBox.IsChecked = _settings.HideShownAsFree;
+            HideFocusBox.IsChecked = _settings.HideFocusTime;
+            HideOutOfOfficeBox.IsChecked = _settings.HideOutOfOffice;
+            if (!KeywordsBox.IsKeyboardFocusWithin)
+                KeywordsBox.Text = string.Join(", ", _settings.HiddenKeywords);
             AutoStartBox.IsChecked = AutoStart.IsEnabled;
 
             TitleWidthSlider.Value = _settings.MaxTitleWidthDip;
@@ -274,6 +288,18 @@ public partial class SettingsWindow : Window
             }
         }
         OffsetBox.Text = _settings.OffsetDip.ToString("0", CultureInfo.CurrentCulture); // also undoes typos
+    }
+
+    private void CommitKeywords()
+    {
+        if (_loading) return;
+        var keywords = EventFilter.ParseKeywords(KeywordsBox.Text);
+        if (!keywords.SequenceEqual(_settings.HiddenKeywords))
+        {
+            _settings.HiddenKeywords = keywords;
+            Save(SettingsChange.Display);
+        }
+        KeywordsBox.Text = string.Join(", ", _settings.HiddenKeywords); // tidied: trimmed, no repeats
     }
 
     private static void Fill<T>(ComboBox box, params (T Value, string Label)[] items)

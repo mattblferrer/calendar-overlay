@@ -27,6 +27,7 @@ internal sealed class AppSettings
     public const double TitleWidthMinDip = 80, TitleWidthMaxDip = 600;
     public const double MinFontSize = 10, MaxFontSize = 16, DefaultFontSize = 12;
     public const int MaxHeadsUpMinutes = 60;
+    public const int MaxJoinMinutes = 60;
     public const double MaxOffsetDip = 3000;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -80,6 +81,24 @@ internal sealed class AppSettings
     /// <summary>What clicking an event in the flyout opens.</summary>
     public EventClickAction EventClickAction { get; set; } = EventClickAction.OpenInCalendar;
 
+    /// <summary>
+    /// Show a Join button on the overlay for a meeting with a video link while it's on, and this many minutes
+    /// before it starts. 0 is off.
+    /// </summary>
+    public int JoinButtonMinutes { get; set; } = 10;
+
+    /// <summary>Leave out events set to "Show as: Free" in Google Calendar.</summary>
+    public bool HideShownAsFree { get; set; }
+
+    /// <summary>Leave out Google Calendar's Focus time blocks.</summary>
+    public bool HideFocusTime { get; set; }
+
+    /// <summary>Leave out Google Calendar's Out of office blocks.</summary>
+    public bool HideOutOfOffice { get; set; }
+
+    /// <summary>Leave out events whose title contains any of these (any case).</summary>
+    public List<string> HiddenKeywords { get; set; } = [];
+
     /// <summary>Hide while a fullscreen app (video, game, presentation) is in front.</summary>
     public bool HideInFullscreen { get; set; } = true;
 
@@ -94,7 +113,11 @@ internal sealed class AppSettings
 
     [JsonIgnore]
     public DisplayOptions DisplayOptions => new(
-        ShowOverlapCount, ShowEventTime, TimeStyle, ShowFreeTime, HeadsUpMinutes, LookAhead, UnansweredEvents);
+        ShowOverlapCount, ShowEventTime, TimeStyle, ShowFreeTime, HeadsUpMinutes, LookAhead, UnansweredEvents,
+        JoinButtonMinutes, EventFilter);
+
+    [JsonIgnore]
+    public EventFilter EventFilter => new(HideShownAsFree, HideFocusTime, HideOutOfOffice, HiddenKeywords);
 
     public static AppSettings Load()
     {
@@ -111,19 +134,22 @@ internal sealed class AppSettings
     }
 
     /// <summary>
-    /// A null list (e.g. <c>"ExcludedCalendarIds": null</c> typed by hand) reads as empty, numbers outside what the
+    /// A null list (e.g. <c>"ExcludedCalendarIds": null</c> typed by hand) reads as empty, keywords are tidied
+    /// like the Settings window does, numbers outside what the
     /// Settings window offers are pulled into range, and unknown enum numbers fall back to the default.
     /// </summary>
     internal static AppSettings Parse(string json)
     {
         var s = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new();
         s.ExcludedCalendarIds ??= [];
+        s.HiddenKeywords = EventFilter.ParseKeywords(string.Join(",", (s.HiddenKeywords ?? []).Where(k => k is not null)));
         s.UpcomingEventCount = Agenda.ClampUpcomingCount(s.UpcomingEventCount);
         s.RefreshMinutes = Math.Clamp(s.RefreshMinutes, MinRefreshMinutes, MaxRefreshMinutes);
         s.MaxTitleWidthDip = ClampFinite(s.MaxTitleWidthDip, TitleWidthMinDip, TitleWidthMaxDip, 220);
         s.FontSize = ClampFinite(s.FontSize, MinFontSize, MaxFontSize, DefaultFontSize);
         s.OffsetDip = ClampFinite(s.OffsetDip, -OverlayWindow.TrayGapDip, MaxOffsetDip, 0);
         s.HeadsUpMinutes = Math.Clamp(s.HeadsUpMinutes, 0, MaxHeadsUpMinutes);
+        s.JoinButtonMinutes = Math.Clamp(s.JoinButtonMinutes, 0, MaxJoinMinutes);
         s.Theme = Defined(s.Theme);
         s.TimeStyle = Defined(s.TimeStyle);
         s.LookAhead = Defined(s.LookAhead);

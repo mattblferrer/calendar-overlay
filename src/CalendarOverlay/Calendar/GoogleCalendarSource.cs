@@ -254,7 +254,10 @@ internal sealed class GoogleCalendarSource
                 var end = e.End?.DateTimeDateTimeOffset ?? start;
                 var needsResponse = SelfResponse(e) == "needsAction" && !answered.Contains((MeetingKey(e), start));
                 result.Add((MeetingKey(e), new CalendarEvent(e.Id, e.Summary ?? "", start, end, calendarName, e.HtmlLink,
-                    ResolveColor(e.ColorId, palette, calendarColor), MeetingLink(e), needsResponse)));
+                    ResolveColor(e.ColorId, palette, calendarColor), MeetingLink(e), needsResponse,
+                    Location: string.IsNullOrWhiteSpace(e.Location) ? null : e.Location.Trim(),
+                    ShownAsFree: e.Transparency == "transparent",
+                    EventType: e.EventType)));
             }
         }
 

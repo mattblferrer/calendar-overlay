@@ -85,6 +85,21 @@ public partial class AgendaWindow : Window
             Margin = new Thickness(0, 1, 0, 0),
             TextTrimming = TextTrimming.CharacterEllipsis,
         });
+        if (row.Location is { } location)
+        {
+            // A third line with a pin, like Google Calendar; long addresses end in "…" (the tooltip has it all).
+            var where = new StackPanel { Orientation = Orientation.Horizontal, Opacity = 0.7, Margin = new Thickness(0, 1, 0, 0) };
+            where.Children.Add(new TextBlock
+            {
+                Text = "", // MapPin
+                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 1, 5, 0),
+            });
+            where.Children.Add(new TextBlock { Text = location, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+            text.Children.Add(where);
+        }
         Grid.SetColumn(text, 1);
         grid.Children.Add(text);
 
@@ -105,10 +120,11 @@ public partial class AgendaWindow : Window
             Padding = new Thickness(10, 6, 10, 6),
             Content = grid,
             ToolTip = $"{row.Title}\n{row.When}\n{row.CalendarName}"
+                + (row.Location is { } loc ? $"\n{loc}" : "")
                 + (row.Dimmed ? "\nYou haven't responded" : "")
                 + (row.OpensMeeting ? "\n\nClick to join the meeting" : ""),
         };
-        AutomationName(button, $"{row.Title}, {row.When}, {row.CalendarName}");
+        AutomationName(button, $"{row.Title}, {row.When}, {row.CalendarName}" + (row.Location is { } at ? $", {at}" : ""));
         button.Click += (_, _) => Open(row.Link ?? CalendarUrl);
         return button;
     }

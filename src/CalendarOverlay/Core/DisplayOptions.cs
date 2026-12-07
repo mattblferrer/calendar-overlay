@@ -16,6 +16,11 @@ public enum EventClickAction { OpenInCalendar, JoinMeeting }
 public enum OverlayTheme { System, Light, Dark }
 
 /// <summary>The display settings that decide the overlay text. Defaults match the app's defaults.</summary>
+/// <param name="JoinMinutes">
+/// Show a Join button for a meeting with a video link while it's on, and this many minutes before it starts.
+/// 0 turns the button off.
+/// </param>
+/// <param name="Filter">Events hidden everywhere (blocked-off time, keywords); null hides nothing.</param>
 public sealed record DisplayOptions(
     bool ShowOverlapCount = true,
     bool ShowTime = false,
@@ -23,4 +28,6 @@ public sealed record DisplayOptions(
     bool ShowFreeTime = false,
     int HeadsUpMinutes = 0,
     LookAhead LookAhead = LookAhead.Any,
-    UnansweredEvents Unanswered = UnansweredEvents.Show);
+    UnansweredEvents Unanswered = UnansweredEvents.Show,
+    int JoinMinutes = 10,
+    EventFilter? Filter = null);

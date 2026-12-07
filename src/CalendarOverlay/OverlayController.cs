@@ -392,7 +392,7 @@ internal sealed class OverlayController : ISettingsHost
         if (_status is Status.AuthRequired) tip.Append("\nSign-in expired: click to sign in again.");
         else if (_status is Status.FetchFailed) tip.Append("\nCouldn't refresh: ").Append(_lastError);
 
-        _window.SetContent(view.Text, tip.ToString(), stale, _shownEvent?.Color, view.HeadsUp, view.DimTitle);
+        _window.SetContent(view.Text, tip.ToString(), stale, _shownEvent?.Color, view.HeadsUp, view.DimTitle, view.JoinLink);
     }
 
     private string ErrorSuffix() => _lastError is null ? "" : $"\n\n({_lastError})";
@@ -410,7 +410,8 @@ internal sealed class OverlayController : ISettingsHost
         }
 
         string Describe(CalendarEvent e) =>
-            $"{DisplayFormatter.CleanTitle(e.Title)}\n{Range(e)} · {e.CalendarName}";
+            $"{DisplayFormatter.CleanTitle(e.Title)}\n{Range(e)} · {e.CalendarName}"
+            + (Agenda.OneLine(e.Location) is { } where ? $"\n{where}" : "");
 
         switch (selection)
         {
@@ -459,7 +460,7 @@ internal sealed class OverlayController : ISettingsHost
         var tz = TimeZoneInfo.Local;
         var culture = CultureInfo.CurrentCulture;
         var rows = Agenda.Build(_events, now, tz, culture, Agenda.ClampUpcomingCount(_settings.UpcomingEventCount),
-            _settings.EventClickAction, _settings.UnansweredEvents);
+            _settings.EventClickAction, _settings.UnansweredEvents, _settings.EventFilter);
 
         var footer = _lastSuccess is { } ls
             ? $"Synced {TimeZoneInfo.ConvertTime(ls, tz).ToString("t", culture)}"

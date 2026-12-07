@@ -63,6 +63,8 @@ public partial class OverlayWindow : Window
         _placementTimer.Tick += (_, _) => UpdatePlacement();
 
         Root.MouseEnter += (_, _) => Hover.Background = _hoverBrush;
+        JoinButton.MouseEnter += (_, _) => JoinButton.Background = _joinHoverBrush;
+        JoinButton.MouseLeave += (_, _) => JoinButton.Background = _joinBrush;
         Root.MouseLeave += (_, _) => { if (!_dragging) Hover.Background = Brushes.Transparent; };
         Root.MouseLeftButtonDown += OnMouseLeftButtonDown;
         Root.MouseMove += OnMouseMove;
@@ -114,9 +116,11 @@ public partial class OverlayWindow : Window
 
     /// <param name="headsUp">The next event starts soon: tint the overlay in <paramref name="calendarColor"/>.</param>
     /// <param name="dimTitle">The event is an unanswered invitation and those are dimmed.</param>
+    /// <param name="joinLink">The meeting's video link: shows the Join button, which opens it.</param>
     public void SetContent(DisplayText text, string tooltip, bool stale, string? calendarColor = null,
-        bool headsUp = false, bool dimTitle = false)
+        bool headsUp = false, bool dimTitle = false, string? joinLink = null)
     {
+        SetJoinLink(joinLink);
         SetCalendarStrip(calendarColor);
         SetHeadsUp(headsUp ? calendarColor ?? DefaultHeadsUpColor : null);
         LabelText.Text = text.Label;
@@ -135,6 +139,19 @@ public partial class OverlayWindow : Window
             Root.ToolTip = fullTooltip;
 
         UpdatePlacement();
+    }
+
+    private string? _joinLink;
+    private Brush _joinBrush = Brushes.Transparent;
+    private Brush _joinHoverBrush = Brushes.Transparent;
+
+    private void SetJoinLink(string? link)
+    {
+        if (link == _joinLink) return;
+        _joinLink = link;
+        JoinButton.Visibility = link is null ? Visibility.Collapsed : Visibility.Visible;
+        JoinButton.ToolTip = link is null ? null
+            : Uri.TryCreate(link, UriKind.Absolute, out var uri) ? $"Join the meeting ({uri.Host})" : "Join the meeting";
     }
 
     private string? _stripColor;
@@ -353,6 +370,11 @@ public partial class OverlayWindow : Window
         _hoverBrush.Freeze();
         if (Root.IsMouseOver) Hover.Background = _hoverBrush;
 
+        // The Join button: a subtle pill that brightens on hover, readable on either taskbar.
+        _joinBrush = Frozen(light ? Color.FromArgb(0x14, 0, 0, 0) : Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
+        _joinHoverBrush = Frozen(light ? Color.FromArgb(0x26, 0, 0, 0) : Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
+        JoinButton.Background = JoinButton.IsMouseOver ? _joinHoverBrush : _joinBrush;
+
         // Context menu colors, matching the agenda flyout (Windows 11 flyout colors).
         if (Root.ContextMenu is { } menu)
         {
@@ -369,6 +391,13 @@ public partial class OverlayWindow : Window
             Set("MenuHover", light ? Color.FromArgb(0x0A, 0, 0, 0) : Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF));
             Set("MenuPressed", light ? Color.FromArgb(0x06, 0, 0, 0) : Color.FromArgb(0x0A, 0xFF, 0xFF, 0xFF));
         }
+    }
+
+    private static SolidColorBrush Frozen(Color c)
+    {
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        return b;
     }
 
     /// <summary>The Windows (taskbar) theme, which can differ from the apps theme.</summary>
@@ -429,6 +458,12 @@ public partial class OverlayWindow : Window
         {
             if (Root.ContextMenu is { } m) m.IsOpen = false;
             e.Handled = true;
+            return;
+        }
+        if (_joinLink is { } link && JoinButton.IsMouseOver)
+        {
+            CloseAgenda();
+            OpenUrl(link);
             return;
         }
         Clicked?.Invoke();
