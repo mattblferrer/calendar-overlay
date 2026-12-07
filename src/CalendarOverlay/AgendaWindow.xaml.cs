@@ -31,6 +31,7 @@ public partial class AgendaWindow : Window
         InitializeComponent();
 
         ApplyTheme(light);
+        LimitHeightToScreen();
         FooterText.Text = footer;
         FooterText.ToolTip = footer;
         OpenCalendarButton.Click += (_, _) => Open(CalendarUrl);
@@ -134,6 +135,7 @@ public partial class AgendaWindow : Window
         Resources["HoverBrush"] = Frozen(hover);
         Resources["PressedBrush"] = Frozen(pressed);
         Resources["FocusBrush"] = Frozen(focus);
+        Resources["ScrollThumbBrush"] = Frozen(light ? Color.FromArgb(0x72, 0, 0, 0) : Color.FromArgb(0x8B, 0xFF, 0xFF, 0xFF));
     }
 
     private static SolidColorBrush Frozen(Color c)
@@ -196,6 +198,25 @@ public partial class AgendaWindow : Window
         var y = Math.Max(mi.rcWork.Top, cardBottom + marginPx - heightPx);
 
         SetWindowPos(hwnd, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    }
+
+    /// <summary>
+    /// With many events (the count is a setting, and events in progress come on top) the flyout could be taller
+    /// than the space above the taskbar. Cap the window there; the event list then scrolls.
+    /// </summary>
+    private void LimitHeightToScreen()
+    {
+        if (!GetWindowRect(_anchorHwnd, out var anchor)) return;
+        var monitor = MonitorFromWindow(_anchorHwnd, MONITOR_DEFAULTTONEAREST);
+        var mi = new MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>() };
+        if (!GetMonitorInfo(monitor, ref mi)) return;
+
+        var dpi = GetDpiForWindow(_anchorHwnd);
+        var scale = dpi > 0 ? dpi / 96.0 : 1.0;
+        // Same card bottom as PositionAboveAnchor; the card may reach the top of the work area.
+        var cardBottomPx = Math.Min(anchor.Top, mi.rcWork.Bottom) - GapAboveTaskbarDip * scale;
+        var availableDip = (cardBottomPx - mi.rcWork.Top) / scale;
+        if (availableDip > 0) MaxHeight = availableDip + ShadowMarginDip; // the bottom shadow margin hangs below the card
     }
 
     private void PlayOpenAnimation()

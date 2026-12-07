@@ -405,6 +405,7 @@ public partial class OverlayWindow : Window
         {
             _settings.ShowEventTime = _showTimeItem.IsChecked;
             _settings.Save();
+            _settingsWindow?.Reload();
             DisplayOptionsChanged?.Invoke();
         };
         menu.Items.Add(_showTimeItem);
@@ -412,10 +413,8 @@ public partial class OverlayWindow : Window
         _autoStartItem = new MenuItem { Header = "Start with Windows", IsCheckable = true };
         _autoStartItem.Click += (_, _) =>
         {
-            try { AutoStart.Set(_autoStartItem.IsChecked); }
-            catch (Exception ex) { Log.Write($"AutoStart toggle failed: {ex.Message}"); }
-            _settings.AutoStartInitialized = true;
-            _settings.Save();
+            AutoStart.SetByUser(_autoStartItem.IsChecked, _settings);
+            _settingsWindow?.Reload();
         };
         menu.Items.Add(_autoStartItem);
 
@@ -425,6 +424,7 @@ public partial class OverlayWindow : Window
             _settings.Save();
             UpdatePlacement();
         });
+        Item("Settings", OpenSettings);
         menu.Items.Add(new Separator());
         Item("Sign out", () => SignOutRequested?.Invoke());
         Item("Exit", () => ExitRequested?.Invoke());
@@ -485,6 +485,30 @@ public partial class OverlayWindow : Window
     private bool IsCursorOverOverlay() =>
         GetCursorPos(out var p) && GetWindowRect(_hwnd, out var r)
         && p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom;
+
+    // ---------------------------------------------------------------- settings window
+
+    private SettingsWindow? _settingsWindow;
+
+    /// <summary>Opens the Settings window, or brings it back if it's already open.</summary>
+    private void OpenSettings()
+    {
+        CloseAgenda();
+        if (_settingsWindow is { } open)
+        {
+            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
+            open.Activate();
+            return;
+        }
+
+        // No Owner: an owned window always sits above its owner, and the overlay is topmost.
+        var window = new SettingsWindow(_settings);
+        window.DisplayOptionsChanged += () => DisplayOptionsChanged?.Invoke();
+        window.Closed += (_, _) => { if (ReferenceEquals(_settingsWindow, window)) _settingsWindow = null; };
+        _settingsWindow = window;
+        window.Show();
+        window.Activate();
+    }
 
     // ---------------------------------------------------------------- agenda flyout
 

@@ -45,6 +45,30 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- Slim Windows 11-style scroll bar: a rounded thumb, no arrows. Only shows when the list is taller than the screen. -->
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="6" />
+            <Setter Property="MinWidth" Value="6" />
+            <Setter Property="Margin" Value="2,2,0,2" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Track x:Name="PART_Track" IsDirectionReversed="True">
+                            <Track.Thumb>
+                                <Thumb>
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Border CornerRadius="3" Background="{DynamicResource ScrollThumbBrush}" />
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <!-- The margin leaves room for the shadow; the code accounts for it when positioning. -->
@@ -55,13 +79,24 @@
         <Border.RenderTransform>
             <TranslateTransform x:Name="SlideIn" />
         </Border.RenderTransform>
-        <StackPanel TextElement.FontFamily="Segoe UI Variable Text, Segoe UI" TextElement.FontSize="12">
-            <TextBlock x:Name="HeaderText" Text="Upcoming" FontSize="14" FontWeight="SemiBold" Margin="10,0,10,8" />
-            <StackPanel x:Name="Rows" />
-            <TextBlock x:Name="EmptyText" Text="Nothing scheduled in the next 7 days."
+        <!-- A Grid, not a StackPanel, so the event list (star row) can shrink and scroll when the window hits MaxHeight. -->
+        <Grid TextElement.FontFamily="Segoe UI Variable Text, Segoe UI" TextElement.FontSize="12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBlock x:Name="HeaderText" Grid.Row="0" Text="Upcoming" FontSize="14" FontWeight="SemiBold" Margin="10,0,10,8" />
+            <ScrollViewer x:Name="RowsScroller" Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <StackPanel x:Name="Rows" />
+            </ScrollViewer>
+            <TextBlock x:Name="EmptyText" Grid.Row="2" Text="Nothing scheduled in the next 7 days."
                        Margin="10,4,10,10" Opacity="0.7" Visibility="Collapsed" />
-            <Border x:Name="Divider" Height="1" Margin="4,6,4,4" />
-            <DockPanel Margin="0,0,0,0">
+            <Border x:Name="Divider" Grid.Row="3" Height="1" Margin="4,6,4,4" />
+            <DockPanel Grid.Row="4" Margin="0,0,0,0">
                 <Button x:Name="OpenCalendarButton" DockPanel.Dock="Right" Style="{StaticResource RowButton}"
                         Padding="10,6" HorizontalContentAlignment="Center">
                     <TextBlock Text="Open Google Calendar" />
@@ -69,6 +104,6 @@
                 <TextBlock x:Name="FooterText" VerticalAlignment="Center" Margin="10,0,6,0" Opacity="0.6"
                            TextTrimming="CharacterEllipsis" />
             </DockPanel>
-        </StackPanel>
+        </Grid>
     </Border>
 </Window>

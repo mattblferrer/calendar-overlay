@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CalendarOverlay.Core;
 
 namespace CalendarOverlay.Settings;
 
@@ -27,6 +28,9 @@ internal sealed class AppSettings
     /// <summary>Show the event's time range ("7:30 PM to 8:00 PM") as a second row. Toggled from the right-click menu.</summary>
     public bool ShowEventTime { get; set; }
 
+    /// <summary>How many upcoming events the click flyout lists, besides the ones in progress. Set in the Settings window.</summary>
+    public int UpcomingEventCount { get; set; } = Agenda.DefaultUpcomingCount;
+
     /// <summary>Set once autostart has been enabled by default, so turning it off sticks.</summary>
     public bool AutoStartInitialized { get; set; }
 
@@ -44,11 +48,15 @@ internal sealed class AppSettings
         return new AppSettings();
     }
 
-    /// <summary>A null list (e.g. <c>"ExcludedCalendarIds": null</c> typed by hand) reads as empty.</summary>
+    /// <summary>
+    /// A null list (e.g. <c>"ExcludedCalendarIds": null</c> typed by hand) reads as empty, and an out-of-range
+    /// event count is pulled back into range.
+    /// </summary>
     internal static AppSettings Parse(string json)
     {
         var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new();
         settings.ExcludedCalendarIds ??= [];
+        settings.UpcomingEventCount = Agenda.ClampUpcomingCount(settings.UpcomingEventCount);
         return settings;
     }
 

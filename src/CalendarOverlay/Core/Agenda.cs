@@ -18,6 +18,11 @@ public sealed record AgendaRow(
 public static class Agenda
 {
     public const int DefaultUpcomingCount = 5;
+    public const int MinUpcomingCount = 1;
+    public const int MaxUpcomingCount = 10;
+
+    /// <summary>Keeps a stored count (settings.json can be edited by hand) inside the range the Settings window offers.</summary>
+    public static int ClampUpcomingCount(int count) => Math.Clamp(count, MinUpcomingCount, MaxUpcomingCount);
 
     /// <summary>
     /// Events in progress (soonest to end first), followed by the next <paramref name="upcomingCount"/>

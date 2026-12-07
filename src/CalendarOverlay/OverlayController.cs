@@ -389,7 +389,7 @@ internal sealed class OverlayController
                 return;
         }
 
-        // Left click toggles the agenda flyout (what's on now plus the next few events).
+        // Left click toggles the agenda flyout (what's on now plus the next few events; how many is a setting).
         if (_window.IsAgendaOpen)
         {
             _window.CloseAgenda();
@@ -399,7 +399,7 @@ internal sealed class OverlayController
         var now = _time.GetUtcNow();
         var tz = TimeZoneInfo.Local;
         var culture = CultureInfo.CurrentCulture;
-        var rows = Agenda.Build(_events, now, tz, culture);
+        var rows = Agenda.Build(_events, now, tz, culture, Agenda.ClampUpcomingCount(_settings.UpcomingEventCount));
 
         var footer = _lastSuccess is { } ls
             ? $"Synced {TimeZoneInfo.ConvertTime(ls, tz).ToString("t", culture)}"

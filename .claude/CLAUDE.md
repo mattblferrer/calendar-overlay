@@ -32,7 +32,8 @@ Stack: C# / WPF on .NET 10 (`net10.0-windows`), PerMonitorV2 DPI manifest, `Goog
 App.xaml.cs            single-instance mutex, creates the window and controller
 OverlayController      fetch schedule, status, rendering, tooltip, left-click → flyout
 OverlayWindow          the taskbar window: placement, z-order, theme, mouse, right-click menu
-AgendaWindow           left-click flyout (now + next 5 events)
+AgendaWindow           left-click flyout (now + next N events, N = UpcomingEventCount)
+SettingsWindow         right-click → Settings: Fluent-themed window that edits AppSettings
 MenuStyles.xaml        Windows 11 styling for the right-click menu
 Interop/               TaskbarTracker (taskbar/tray rects, auto-hide, fullscreen), NativeMethods
 Calendar/              GoogleCalendarSource (OAuth, fetch, filter, colors), EventCache, CalendarEvent
@@ -73,9 +74,15 @@ Settings/, Startup/    settings.json, paths, log, HKCU Run autostart
 - The overlay never activates, so a plain WPF context menu wouldn't see clicks in other apps and would stay open. The menu brings itself to the foreground when it opens (like tray menus) and closes when another process takes the foreground (the same hook). On close, focus goes back to the app that had it.
 - A press on the overlay while the menu is open closes it on the press; that press's release must not reopen the menu or open the flyout. This is detected by watching `ContextMenu.IsOpen` (the open menu holds mouse capture and its `Closed` event doesn't fire if the release reopens it). Don't replace it with a timing window.
 - The menu is opened manually in `ContextMenuOpening` (WPF's default places it at the cursor). Menu and flyout sit 12 DIP above the taskbar, right-aligned with the overlay.
-- The flyout activates (so Esc and outside clicks work), closes on `Deactivated`, Esc, or a second click on the overlay.
+- The flyout activates (so Esc and outside clicks work), closes on `Deactivated`, Esc, or a second click on the overlay. Its height is capped to the space above the taskbar and the event list scrolls past that.
 - Right-click with the flyout open closes the flyout *before* opening the menu. Closing it from the menu's `Opened` instead makes Windows activate another app right after the menu takes the foreground, and the menu flashes shut.
 - The foreground hook's callback is queued, so it re-checks `GetForegroundWindow()` and only closes the popups if another process still has the foreground.
+
+**Settings window**
+- A normal app window (taskbar button, Alt-Tab, takes focus) with `ThemeMode="System"` (WPF Fluent), unlike the overlay and its popups. One instance; opening it again activates it.
+- No `Owner`: owned windows always sit above their owner, and the overlay is topmost.
+- Changes save immediately (no OK/Cancel). Options that are also menu toggles stay in step: the menu calls `Reload()`, and the window re-reads on `Activated`.
+- Ranges the window offers are enforced on load too (`AppSettings.Parse` clamps), since `settings.json` can be edited by hand.
 
 **Autostart**
 - On by default after the first sign-in, only for the installed copy in `%LOCALAPPDATA%\Programs\CalendarOverlay`. The installed copy repoints a Run entry that points at another build (e.g. `bin\Debug`).

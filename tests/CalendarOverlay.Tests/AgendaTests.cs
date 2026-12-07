@@ -73,6 +73,30 @@ public class AgendaTests
         Assert.Equal("Cal", row.CalendarName);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(10)]
+    public void Upcoming_count_limits_only_events_not_yet_started(int count)
+    {
+        var later = Enumerable.Range(1, 12).Select(i => Ev($"Later{i}", i * 60, i * 60 + 30));
+        var rows = Agenda.Build([Ev("Now", -10, 20), .. later], Now, TimeZoneInfo.Utc, Inv, count);
+
+        Assert.Equal("Now", rows[0].Title);
+        Assert.Equal(Enumerable.Range(1, count).Select(i => $"Later{i}"), rows.Skip(1).Select(r => r.Title));
+    }
+
+    [Theory]
+    [InlineData(int.MinValue, 1)]
+    [InlineData(0, 1)]
+    [InlineData(1, 1)]
+    [InlineData(7, 7)]
+    [InlineData(10, 10)]
+    [InlineData(11, 10)]
+    [InlineData(int.MaxValue, 10)]
+    public void Upcoming_count_is_clamped_to_the_offered_range(int stored, int expected) =>
+        Assert.Equal(expected, Agenda.ClampUpcomingCount(stored));
+
     [Fact]
     public void Empty_when_nothing_is_coming()
     {

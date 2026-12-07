@@ -1,3 +1,4 @@
+using CalendarOverlay.Settings;
 using Microsoft.Win32;
 
 namespace CalendarOverlay.Startup;
@@ -28,5 +29,17 @@ internal static class AutoStart
         using var key = Registry.CurrentUser.CreateSubKey(RunKey);
         if (enabled) key.SetValue(ValueName, $"\"{ExePath}\"");
         else key.DeleteValue(ValueName, throwOnMissingValue: false);
+    }
+
+    /// <summary>
+    /// The user's own choice (right-click menu or Settings window). Remembered, so the on-by-default
+    /// after sign-in doesn't turn it back on.
+    /// </summary>
+    public static void SetByUser(bool enabled, AppSettings settings)
+    {
+        try { Set(enabled); }
+        catch (Exception ex) { Log.Write($"AutoStart toggle failed: {ex.Message}"); }
+        settings.AutoStartInitialized = true;
+        settings.Save();
     }
 }

@@ -19,6 +19,18 @@ public class StoredFileTests
         var settings = AppSettings.Parse("{}");
         Assert.Equal(5, settings.RefreshMinutes);
         Assert.Empty(settings.ExcludedCalendarIds);
+        Assert.Equal(5, settings.UpcomingEventCount);
+    }
+
+    [Theory]
+    [InlineData(8, 8)]
+    [InlineData(0, 1)]
+    [InlineData(-3, 1)]
+    [InlineData(50, 10)]
+    public void Hand_edited_event_count_is_pulled_into_range(int stored, int expected)
+    {
+        var settings = AppSettings.Parse($$"""{ "UpcomingEventCount": {{stored}} }""");
+        Assert.Equal(expected, settings.UpcomingEventCount);
     }
 
     [Fact]

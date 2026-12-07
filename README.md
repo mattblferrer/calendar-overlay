@@ -80,7 +80,7 @@ dotnet publish src/CalendarOverlay -c Release -r win-x64 --self-contained false 
 
 > Use `$env:LOCALAPPDATA`, not `%LOCALAPPDATA%`. PowerShell doesn't expand `%...%`, so `dotnet publish` would create a folder literally named `%LOCALAPPDATA%` inside the repo.
 
-The installed copy turns on **Start with Windows** after its first successful sign-in. You can turn it off from the right-click menu. If it was turned on from a `dotnet run` build, the installed copy points it back at itself the next time it starts.
+The installed copy turns on **Start with Windows** after its first successful sign-in. You can turn it off from the right-click menu or **Settings**. If it was turned on from a `dotnet run` build, the installed copy points it back at itself the next time it starts.
 
 ### Continuous integration
 
@@ -96,9 +96,11 @@ Each run keeps two artifacts:
 | Action | Result |
 | --- | --- |
 | Hover | Tooltip with full title, time range, calendar, overlapping events, last sync time |
-| Click | Shows a flyout with what's on now and the next 5 events; click one to open it in Google Calendar. If it's asking you to sign in or set up, clicking does that instead. Click outside or press Esc to close. |
+| Click | Shows a flyout with what's on now and the next 5 events (change the number in **Settings**); click one to open it in Google Calendar. If it's asking you to sign in or set up, clicking does that instead. Click outside or press Esc to close. |
 | Shift + drag | Moves it left/right; the offset is remembered |
-| Right-click | Refresh now · Open Google Calendar · Show event time · Start with Windows · Reset position · Sign out · Exit |
+| Right-click | Refresh now · Open Google Calendar · Show event time · Start with Windows · Reset position · Settings · Sign out · Exit |
+
+**Settings** opens a window with the number of upcoming events in the flyout (1 to 10; events in progress are always listed too), **Show event time** and **Start with Windows**. Changes apply and save right away.
 
 It hides itself while a fullscreen app (video, game, presentation) is in front, and while an auto-hidden taskbar is tucked away. Start, Search, Alt-Tab and Task View don't hide it.
 
@@ -110,7 +112,7 @@ Everything lives in `%LOCALAPPDATA%\CalendarOverlay\`, and none of it is in the 
 | --- | --- |
 | `credentials.json` | Your OAuth client (you provide this) |
 | `token\` | Your Google refresh token. Delete it or use **Sign out** to sign out |
-| `settings.json` | Settings: refresh interval, excluded calendar IDs, offset, title width, `+N` toggle, event time row |
+| `settings.json` | Settings: refresh interval, excluded calendar IDs, offset, title width, `+N` toggle, event time row, flyout event count |
 | `cache.json` | Last successful fetch |
 | `overlay.log` | Diagnostics (placement changes, fetch errors) |
 
@@ -124,11 +126,12 @@ Everything lives in `%LOCALAPPDATA%\CalendarOverlay\`, and none of it is in the 
   "OffsetDip": 0,
   "MaxTitleWidthDip": 220,
   "ShowOverlapCount": true,
-  "ShowEventTime": false
+  "ShowEventTime": false,
+  "UpcomingEventCount": 5
 }
 ```
 
-Restart the app after editing it by hand.
+Restart the app after editing it by hand. `UpcomingEventCount` outside 1 to 10 is pulled into that range.
 
 ## Project layout
 
@@ -144,7 +147,8 @@ src/CalendarOverlay/
   App.xaml.cs                       single instance, startup
   OverlayController.cs              fetch schedule, status, rendering, tooltip, left-click flyout
   OverlayWindow.xaml(.cs)           the window: placement, z-order, theme, mouse, right-click menu
-  AgendaWindow.xaml(.cs)            left-click flyout: what's on now and the next 5 events
+  AgendaWindow.xaml(.cs)            left-click flyout: what's on now and the next few events
+  SettingsWindow.xaml(.cs)          Settings window (right-click → Settings)
   MenuStyles.xaml                   Windows 11 styling for the right-click menu
   Interop/TaskbarTracker.cs         finds Shell_TrayWnd / TrayNotifyWnd; auto-hide and fullscreen detection
   Interop/NativeMethods.cs          P/Invoke
@@ -152,7 +156,7 @@ src/CalendarOverlay/
   Calendar/EventCache.cs            offline cache
   Core/EventSelector.cs             pure Now/Next selection
   Core/DisplayFormatter.cs          pure text formatting
-  Core/Agenda.cs                    pure flyout rows (now + next 5)
+  Core/Agenda.cs                    pure flyout rows (now + next N)
   Core/GoogleColors.cs              maps Google's API colors to the shades the website shows
   Settings/                         settings.json, data paths, log
   Startup/AutoStart.cs              Start with Windows (HKCU Run key)
