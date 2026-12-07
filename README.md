@@ -15,6 +15,7 @@ Windows 11 has no supported way to put custom content *inside* the taskbar, so t
 
 - **Now:** the event in progress, with time left. If several overlap, it shows the one ending soonest and adds `+N` for the others (they're listed in the tooltip).
 - **Next:** the soonest upcoming event, with a countdown. More than 24 hours away, it shows the day and time instead (`Mon 9:00 AM`).
+- **Options (in Settings):** clock times instead of countdowns (`until 2:30 PM`, `at 3:00 PM`), `Free for 1h 10m` instead of the next event, a colored heads-up a few minutes before an event, and `No more events today` instead of tomorrow's first event. See [Settings](#settings).
 - **Event time (optional):** turn on **Show event time** in the right-click menu to add a second row with the event's time range:
 
   ```
@@ -28,8 +29,9 @@ Windows 11 has no supported way to put custom content *inside* the taskbar, so t
   - cancelled events
   - invites you declined
   - working-location and birthday entries
-  - calendars you've hidden in Google Calendar
-- It fetches from Google every 5 minutes and right after waking from sleep. The countdown updates locally between fetches. If Google can't be reached, it keeps showing the last good data, dimmed.
+  - calendars you've hidden in Google Calendar or unchecked in Settings
+  - invitations you haven't answered, if you set them to be hidden
+- It fetches from Google every 5 minutes (change it in Settings) and right after waking from sleep. The countdown updates locally between fetches. If Google can't be reached, it keeps showing the last good data, dimmed.
 
 ## Setup
 
@@ -100,9 +102,35 @@ Each run keeps two artifacts:
 | Shift + drag | Moves it left/right; the offset is remembered |
 | Right-click | Refresh now · Open Google Calendar · Show event time · Start with Windows · Reset position · Settings · Sign out · Exit |
 
-**Settings** opens a window with the number of upcoming events in the flyout (1 to 10; events in progress are always listed too), **Show event time** and **Start with Windows**. Changes apply and save right away.
+It hides itself while a fullscreen app (video, game, presentation) is in front (unless you turn that off in Settings), and while an auto-hidden taskbar is tucked away. Start, Search, Alt-Tab and Task View don't hide it.
 
-It hides itself while a fullscreen app (video, game, presentation) is in front, and while an auto-hidden taskbar is tucked away. Start, Search, Alt-Tab and Task View don't hide it.
+### Settings
+
+Right-click → **Settings**. Changes apply and save right away.
+
+| Section | Setting | Default |
+| --- | --- | --- |
+| Taskbar | **Time format:** countdown (`25m left`, `in 1h 10m`) or clock time (`until 2:30 PM`, `at 3:00 PM`) | Countdown |
+| | **Show free time:** when nothing is on, `Free for 1h 10m` instead of the next event (hover to see it) | Off |
+| | **Heads-up before an event:** tints the overlay in the event's color 1 to 30 minutes before it starts | Off |
+| | **How far ahead to look:** any time, the next 24 hours, or today only. Later events show `No more events today` / `Nothing in the next 24 hours`; the flyout still lists them | Any time |
+| | **Show event time:** second row with the time range (also in the right-click menu) | Off |
+| | **Count overlapping events:** the `+N` | On |
+| | **Hide during fullscreen apps** | On |
+| Appearance | **Theme:** match Windows (the taskbar's theme), light or dark, for the overlay, menu and flyout | Match Windows |
+| | **Text size:** 10 to 16 | 12 |
+| | **Longest title:** titles past this width end in `…` | 220 |
+| | **Distance from the tray** (same as Shift+drag), with **Reset** | 0 |
+| Flyout | **Upcoming events shown:** 1 to 10; events in progress are always listed too | 5 |
+| | **Clicking an event:** opens it in Google Calendar, or joins the meeting (Meet, or a Zoom/Teams link added through Google Calendar) when there is one | Google Calendar |
+| Calendars | **Invitations you haven't answered:** show, show dimmed, or hide | Show |
+| | **Check for changes:** every 1 to 60 minutes | 5 minutes |
+| | **Calendars to show:** a checkbox per calendar. Calendars unchecked in Google Calendar are greyed out unless you tick **include them** | Those checked in Google Calendar |
+| General | **Start with Windows** (also in the right-click menu) | On, for the installed copy |
+| Account | Which Google account is signed in; **Sign in** / **Sign out** | |
+| About | Version; **Open data folder**, **Open log** | |
+
+The calendar list comes from the last sync, so it's there offline too. Changing it syncs again right away.
 
 ## Files
 
@@ -112,8 +140,8 @@ Everything lives in `%LOCALAPPDATA%\CalendarOverlay\`, and none of it is in the 
 | --- | --- |
 | `credentials.json` | Your OAuth client (you provide this) |
 | `token\` | Your Google refresh token. Delete it or use **Sign out** to sign out |
-| `settings.json` | Settings: refresh interval, excluded calendar IDs, offset, title width, `+N` toggle, event time row, flyout event count |
-| `cache.json` | Last successful fetch |
+| `settings.json` | Everything the Settings window sets (see below) |
+| `cache.json` | Last successful fetch, plus your calendar list and account email for the Settings window |
 | `overlay.log` | Diagnostics (placement changes, fetch errors) |
 
 ### `settings.json`
@@ -125,13 +153,22 @@ Everything lives in `%LOCALAPPDATA%\CalendarOverlay\`, and none of it is in the 
   "IncludeHiddenCalendars": false,
   "OffsetDip": 0,
   "MaxTitleWidthDip": 220,
+  "FontSize": 12,
+  "Theme": "System",
   "ShowOverlapCount": true,
   "ShowEventTime": false,
+  "TimeStyle": "Countdown",
+  "ShowFreeTime": false,
+  "HeadsUpMinutes": 0,
+  "LookAhead": "Any",
+  "UnansweredEvents": "Show",
+  "EventClickAction": "OpenInCalendar",
+  "HideInFullscreen": true,
   "UpcomingEventCount": 5
 }
 ```
 
-Restart the app after editing it by hand. `UpcomingEventCount` outside 1 to 10 is pulled into that range.
+The Settings window covers all of these. If you edit the file by hand, restart the app afterwards. Numbers outside the ranges the Settings window offers are pulled into range, and an unknown name (`"LookAhead": "Tomorrow"`) reads as that setting's default. Other values: `TimeStyle` `Countdown`/`Clock`, `LookAhead` `Any`/`Next24Hours`/`Today`, `UnansweredEvents` `Show`/`Dim`/`Hide`, `EventClickAction` `OpenInCalendar`/`JoinMeeting`, `Theme` `System`/`Light`/`Dark`.
 
 ## Project layout
 
@@ -148,14 +185,17 @@ src/CalendarOverlay/
   OverlayController.cs              fetch schedule, status, rendering, tooltip, left-click flyout
   OverlayWindow.xaml(.cs)           the window: placement, z-order, theme, mouse, right-click menu
   AgendaWindow.xaml(.cs)            left-click flyout: what's on now and the next few events
-  SettingsWindow.xaml(.cs)          Settings window (right-click → Settings)
+  SettingsWindow.xaml(.cs)          Settings window (right-click → Settings); ISettingsHost
   MenuStyles.xaml                   Windows 11 styling for the right-click menu
   Interop/TaskbarTracker.cs         finds Shell_TrayWnd / TrayNotifyWnd; auto-hide and fullscreen detection
   Interop/NativeMethods.cs          P/Invoke
   Calendar/GoogleCalendarSource.cs  OAuth, fetching, filtering, event colors
-  Calendar/EventCache.cs            offline cache
+  Calendar/EventCache.cs            offline cache (events, calendar list, account)
+  Calendar/CalendarInfo.cs          a calendar as the Settings window lists it
   Core/EventSelector.cs             pure Now/Next selection
   Core/DisplayFormatter.cs          pure text formatting
+  Core/OverlayView.cs               pure: applies the display settings (free time, heads-up, look-ahead, unanswered)
+  Core/DisplayOptions.cs            the display settings and their enums
   Core/Agenda.cs                    pure flyout rows (now + next N)
   Core/GoogleColors.cs              maps Google's API colors to the shades the website shows
   Settings/                         settings.json, data paths, log

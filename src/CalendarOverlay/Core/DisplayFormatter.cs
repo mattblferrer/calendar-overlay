@@ -33,14 +33,17 @@ public static class DisplayFormatter
         TimeZoneInfo timeZone,
         CultureInfo culture,
         bool showOverlapCount = true,
-        bool showTime = false)
+        bool showTime = false,
+        TimeStyle timeStyle = TimeStyle.Countdown)
     {
         string TimeRow(CalendarEvent e) => showTime ? FormatTimeRange(e, now, timeZone, culture) : "";
 
         switch (selection)
         {
             case CurrentSelection c:
-                var detail = $"{FormatDuration(c.Event.End - now)} left";
+                var detail = timeStyle == TimeStyle.Clock
+                    ? $"until {ClockTime(c.Event.End, now, timeZone, culture)}"
+                    : $"{FormatDuration(c.Event.End - now)} left";
                 if (showOverlapCount && c.Overlapping.Count > 0)
                     detail += $" +{c.Overlapping.Count}";
                 return new DisplayText("Now:", CleanTitle(c.Event.Title), detail, TimeRow(c.Event));
@@ -50,7 +53,9 @@ public static class DisplayFormatter
                 string when;
                 if (until < RelativeLimit)
                 {
-                    when = $"in {FormatDuration(until)}";
+                    when = timeStyle == TimeStyle.Clock
+                        ? $"at {ClockTime(n.Event.Start, now, timeZone, culture)}"
+                        : $"in {FormatDuration(until)}";
                 }
                 else
                 {
@@ -62,6 +67,28 @@ public static class DisplayFormatter
             default:
                 return new DisplayText("No upcoming events", "", "");
         }
+    }
+
+    /// <summary>
+    /// Nothing in progress: "Free for 1h 10m" (countdown) or "Free until 3:00 PM" (clock). Past 24 hours both
+    /// read "Free until Mon 9:00 AM", like the Next countdown.
+    /// </summary>
+    public static DisplayText FormatFreeTime(DateTimeOffset nextStart, DateTimeOffset now, TimeZoneInfo timeZone, CultureInfo culture, TimeStyle timeStyle)
+    {
+        var until = nextStart - now;
+        if (until < RelativeLimit && timeStyle == TimeStyle.Countdown)
+            return new DisplayText("Free", $"for {FormatDuration(until)}", "");
+        var local = TimeZoneInfo.ConvertTime(nextStart, timeZone);
+        var at = until < RelativeLimit ? ClockTime(nextStart, now, timeZone, culture) : local.ToString("ddd ", culture) + local.ToString("t", culture);
+        return new DisplayText("Free", $"until {at}", "");
+    }
+
+    /// <summary>"2:30 PM" today, "Sat 2:30 PM" on another day (local time zone).</summary>
+    public static string ClockTime(DateTimeOffset t, DateTimeOffset now, TimeZoneInfo timeZone, CultureInfo culture)
+    {
+        var local = TimeZoneInfo.ConvertTime(t, timeZone);
+        var today = TimeZoneInfo.ConvertTime(now, timeZone).Date;
+        return (local.Date == today ? "" : local.ToString("ddd ", culture)) + local.ToString("t", culture);
     }
 
     /// <summary>

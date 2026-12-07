@@ -17,6 +17,8 @@
         TextOptions.TextFormattingMode="Display">
     <!-- Background must not be fully transparent, or clicks fall through the empty parts. -->
     <Grid x:Name="Root" Background="#01000000">
+        <!-- Tinted in the next event's color shortly before it starts (HeadsUpMinutes). Under the hover highlight. -->
+        <Border x:Name="HeadsUp" CornerRadius="4" Margin="0,4" Background="Transparent" />
         <Border x:Name="Hover" CornerRadius="4" Margin="0,4" Background="Transparent" />
         <StackPanel x:Name="ContentPanel"
                     Orientation="Horizontal"

@@ -29,7 +29,8 @@ internal sealed class TaskbarTracker
         _tray = IntPtr.Zero;
     }
 
-    public TaskbarPlacement Compute(IntPtr overlayHwnd, double scale, double gapDip)
+    /// <param name="hideForFullscreen">Off when the user wants the overlay to stay over fullscreen apps (a setting).</param>
+    public TaskbarPlacement Compute(IntPtr overlayHwnd, double scale, double gapDip, bool hideForFullscreen = true)
     {
         if (_taskbar == IntPtr.Zero || !IsWindow(_taskbar))
         {
@@ -70,7 +71,7 @@ internal sealed class TaskbarTracker
 
         // With auto-hide on, maximized windows cover the whole monitor too, so the window-rect test
         // would hide the overlay while the taskbar is showing. The taskbar's own state decides instead.
-        if (IsFullscreenAppActive(overlayHwnd, monitor, checkWindowRect: !autoHide, out var fullscreenDetail))
+        if (hideForFullscreen && IsFullscreenAppActive(overlayHwnd, monitor, checkWindowRect: !autoHide, out var fullscreenDetail))
             return new TaskbarPlacement(false, $"fullscreen app ({fullscreenDetail})", taskbar, anchorRight, anchoredToTray);
 
         return new TaskbarPlacement(true, "ok", taskbar, anchorRight, anchoredToTray);

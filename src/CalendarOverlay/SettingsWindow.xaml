@@ -4,9 +4,8 @@
         Title="Calendar Overlay settings"
         Icon="pack://application:,,,/CalendarOverlay;component/Assets/CalendarOverlay.ico"
         ThemeMode="System"
-        Width="520"
-        SizeToContent="Height"
-        ResizeMode="CanMinimize"
+        Width="580" Height="780"
+        MinWidth="480" MinHeight="400"
         WindowStartupLocation="CenterScreen"
         UseLayoutRounding="True">
     <!--
@@ -28,10 +27,11 @@
         <Style x:Key="SectionHeader" TargetType="TextBlock">
             <Setter Property="FontSize" Value="14" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="2,16,0,8" />
+            <Setter Property="Margin" Value="2,20,0,8" />
         </Style>
         <Style x:Key="CardTitle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="14" />
+            <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
         <Style x:Key="CardDescription" TargetType="TextBlock">
             <Setter Property="FontSize" Value="12" />
@@ -39,49 +39,242 @@
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
         </Style>
+        <!-- The control on the right of a card. -->
+        <Style x:Key="CardControl" TargetType="FrameworkElement">
+            <Setter Property="DockPanel.Dock" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="16,0,0,0" />
+        </Style>
+        <Style x:Key="CardCombo" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+            <Setter Property="DockPanel.Dock" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="16,0,0,0" />
+            <Setter Property="MinWidth" Value="180" />
+        </Style>
+        <Style x:Key="CardCheck" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+            <Setter Property="DockPanel.Dock" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="16,0,0,0" />
+            <Setter Property="MinWidth" Value="0" />
+        </Style>
     </Window.Resources>
 
-    <StackPanel Margin="24,4,24,24" TextElement.FontFamily="Segoe UI Variable Text, Segoe UI">
-        <TextBlock Text="Flyout" Style="{StaticResource SectionHeader}" />
-        <Border Style="{StaticResource Card}">
-            <DockPanel>
-                <ComboBox x:Name="UpcomingCountBox" DockPanel.Dock="Right" VerticalAlignment="Center"
-                          MinWidth="80" Margin="16,0,0,0"
-                          AutomationProperties.Name="Upcoming events shown" />
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Upcoming events shown" Style="{StaticResource CardTitle}" />
-                    <TextBlock Style="{StaticResource CardDescription}"
-                               Text="How many upcoming events the flyout lists when you click the overlay. Events happening now are always listed too." />
-                </StackPanel>
-            </DockPanel>
-        </Border>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="24,0,24,24" TextElement.FontFamily="Segoe UI Variable Text, Segoe UI">
 
-        <TextBlock Text="Taskbar" Style="{StaticResource SectionHeader}" />
-        <Border Style="{StaticResource Card}">
-            <DockPanel>
-                <CheckBox x:Name="ShowEventTimeBox" DockPanel.Dock="Right" VerticalAlignment="Center"
-                          Margin="16,0,0,0" MinWidth="0"
-                          AutomationProperties.Name="Show event time" />
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Show event time" Style="{StaticResource CardTitle}" />
-                    <TextBlock Style="{StaticResource CardDescription}"
-                               Text="Adds a second row with the event's time range." />
-                </StackPanel>
-            </DockPanel>
-        </Border>
+            <!-- ============================================================ Taskbar text -->
+            <TextBlock Text="Taskbar" Style="{StaticResource SectionHeader}" />
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <ComboBox x:Name="TimeStyleBox" Style="{StaticResource CardCombo}" AutomationProperties.Name="Time format" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Time format" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="A countdown, or the clock time the event ends or starts." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <CheckBox x:Name="FreeTimeBox" Style="{StaticResource CardCheck}" AutomationProperties.Name="Show free time" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Show free time" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="When nothing is on, show “Free for 1h 10m” instead of the next event. Hover to see what's next." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <ComboBox x:Name="HeadsUpBox" Style="{StaticResource CardCombo}" AutomationProperties.Name="Heads-up before an event" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Heads-up before an event" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="Tints the overlay in the event's color shortly before it starts." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <ComboBox x:Name="LookAheadBox" Style="{StaticResource CardCombo}" AutomationProperties.Name="How far ahead to look" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="How far ahead to look" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="Later events show “No more events today” instead. The flyout still lists them." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <CheckBox x:Name="ShowEventTimeBox" Style="{StaticResource CardCheck}" AutomationProperties.Name="Show event time" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Show event time" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="Adds a second row with the event's time range." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <CheckBox x:Name="OverlapBox" Style="{StaticResource CardCheck}" AutomationProperties.Name="Count overlapping events" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Count overlapping events" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="Adds “+2” when other events are on at the same time." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <CheckBox x:Name="FullscreenBox" Style="{StaticResource CardCheck}" AutomationProperties.Name="Hide during fullscreen apps" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Hide during fullscreen apps" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="Videos, games and presentations. Turn off to keep the overlay on top of them." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
 
-        <TextBlock Text="General" Style="{StaticResource SectionHeader}" />
-        <Border Style="{StaticResource Card}">
-            <DockPanel>
-                <CheckBox x:Name="AutoStartBox" DockPanel.Dock="Right" VerticalAlignment="Center"
-                          Margin="16,0,0,0" MinWidth="0"
-                          AutomationProperties.Name="Start with Windows" />
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Start with Windows" Style="{StaticResource CardTitle}" />
-                    <TextBlock Style="{StaticResource CardDescription}"
-                               Text="Starts the overlay when you sign in to Windows." />
+            <!-- ============================================================ Appearance -->
+            <TextBlock Text="Appearance" Style="{StaticResource SectionHeader}" />
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <ComboBox x:Name="ThemeBox" Style="{StaticResource CardCombo}" AutomationProperties.Name="Theme" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Theme" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="For the overlay, its menu and the flyout. Match Windows follows the taskbar's color." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <ComboBox x:Name="FontSizeBox" Style="{StaticResource CardCombo}" AutomationProperties.Name="Text size" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Text size" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="Size of the overlay text on the taskbar." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <StackPanel Style="{StaticResource CardControl}" Orientation="Horizontal">
+                        <Slider x:Name="TitleWidthSlider" Width="180" VerticalAlignment="Center"
+                                TickFrequency="10" IsSnapToTickEnabled="True" SmallChange="10" LargeChange="50"
+                                AutomationProperties.Name="Longest title" />
+                        <TextBlock x:Name="TitleWidthText" Width="36" Margin="10,0,0,0" VerticalAlignment="Center" TextAlignment="Right" />
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Longest title" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="Longer titles end in “…”. The full title is in the tooltip." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <StackPanel Style="{StaticResource CardControl}" Orientation="Horizontal">
+                        <TextBox x:Name="OffsetBox" Width="80" VerticalAlignment="Center" TextAlignment="Right"
+                                 AutomationProperties.Name="Distance from the tray" />
+                        <Button x:Name="ResetOffsetButton" Content="Reset" Margin="8,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Distance from the tray" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="How far left of the system tray the overlay sits. You can also Shift+drag it." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- ============================================================ Flyout -->
+            <TextBlock Text="Flyout" Style="{StaticResource SectionHeader}" />
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <ComboBox x:Name="UpcomingCountBox" Style="{StaticResource CardCombo}" MinWidth="80"
+                              AutomationProperties.Name="Upcoming events shown" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Upcoming events shown" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}"
+                                   Text="How many upcoming events the flyout lists when you click the overlay. Events happening now are always listed too." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <ComboBox x:Name="ClickActionBox" Style="{StaticResource CardCombo}" AutomationProperties.Name="Clicking an event" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Clicking an event" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="Events without a Meet, Zoom or Teams link always open in Google Calendar." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- ============================================================ Calendars -->
+            <TextBlock Text="Calendars" Style="{StaticResource SectionHeader}" />
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <ComboBox x:Name="UnansweredBox" Style="{StaticResource CardCombo}" AutomationProperties.Name="Invitations you haven't answered" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Invitations you haven't answered" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="Declined events are always left out." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <ComboBox x:Name="RefreshBox" Style="{StaticResource CardCombo}" AutomationProperties.Name="Check for changes" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Check for changes" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="How often to sync with Google Calendar. It also syncs after sleep and when the network comes back." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <DockPanel>
+                        <CheckBox x:Name="IncludeHiddenBox" Style="{StaticResource CardCheck}" AutomationProperties.Name="Include calendars hidden in Google Calendar" />
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Calendars to show" Style="{StaticResource CardTitle}" />
+                            <TextBlock Style="{StaticResource CardDescription}" Text="Tick the box on the right to also pick calendars that are unchecked in Google Calendar." />
+                        </StackPanel>
+                    </DockPanel>
+                    <StackPanel x:Name="CalendarList" Margin="0,12,0,0" />
+                    <TextBlock x:Name="CalendarsEmpty" Style="{StaticResource CardDescription}" Margin="0,12,0,0"
+                               Text="Your calendars appear here after the first sync." />
                 </StackPanel>
-            </DockPanel>
-        </Border>
-    </StackPanel>
+            </Border>
+
+            <!-- ============================================================ General -->
+            <TextBlock Text="General" Style="{StaticResource SectionHeader}" />
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <CheckBox x:Name="AutoStartBox" Style="{StaticResource CardCheck}" AutomationProperties.Name="Start with Windows" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Start with Windows" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource CardDescription}" Text="Starts the overlay when you sign in to Windows." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- ============================================================ Account -->
+            <TextBlock Text="Account" Style="{StaticResource SectionHeader}" />
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <StackPanel Style="{StaticResource CardControl}" Orientation="Horizontal">
+                        <Button x:Name="SignInButton" Content="Sign in" />
+                        <Button x:Name="SignOutButton" Content="Sign out" />
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Google account" Style="{StaticResource CardTitle}" />
+                        <TextBlock x:Name="AccountText" Style="{StaticResource CardDescription}" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- ============================================================ About -->
+            <TextBlock Text="About" Style="{StaticResource SectionHeader}" />
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <StackPanel Style="{StaticResource CardControl}" Orientation="Horizontal">
+                        <Button x:Name="OpenFolderButton" Content="Open data folder" />
+                        <Button x:Name="OpenLogButton" Content="Open log" Margin="8,0,0,0" />
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Calendar Overlay" Style="{StaticResource CardTitle}" />
+                        <TextBlock x:Name="VersionText" Style="{StaticResource CardDescription}" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
 </Window>

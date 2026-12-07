@@ -22,8 +22,8 @@ namespace CalendarOverlay;
 /// </summary>
 public partial class OverlayWindow : Window
 {
-    /// <summary>Space between the overlay's right edge and the tray, in DIPs.</summary>
-    private const double TrayGapDip = 4;
+    /// <summary>Space between the overlay's right edge and the tray, in DIPs. OffsetDip can take it back to 0.</summary>
+    internal const double TrayGapDip = 4;
 
     private readonly AppSettings _settings;
     private readonly TaskbarTracker _tracker = new();
@@ -51,7 +51,7 @@ public partial class OverlayWindow : Window
     public event Action? Clicked;
     public event Action? RefreshRequested;
     public event Action? SignOutRequested;
-    public event Action? DisplayOptionsChanged;
+    public event Action? SettingsRequested;
     public event Action? ExitRequested;
 
     internal OverlayWindow(AppSettings settings)
@@ -98,8 +98,10 @@ public partial class OverlayWindow : Window
 
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+        _settings.Changed += OnSettingsChanged;
 
         ApplyTheme();
+        ApplyFontSize();
     }
 
     /// <summary>Creates the HWND and starts tracking the taskbar. Call once instead of Show().</summary>
@@ -110,17 +112,22 @@ public partial class OverlayWindow : Window
         UpdatePlacement();
     }
 
-    public void SetContent(DisplayText text, string tooltip, bool stale, string? calendarColor = null)
+    /// <param name="headsUp">The next event starts soon: tint the overlay in <paramref name="calendarColor"/>.</param>
+    /// <param name="dimTitle">The event is an unanswered invitation and those are dimmed.</param>
+    public void SetContent(DisplayText text, string tooltip, bool stale, string? calendarColor = null,
+        bool headsUp = false, bool dimTitle = false)
     {
         SetCalendarStrip(calendarColor);
+        SetHeadsUp(headsUp ? calendarColor ?? DefaultHeadsUpColor : null);
         LabelText.Text = text.Label;
         TitleText.Text = text.Title;
         TitleText.Visibility = string.IsNullOrEmpty(text.Title) ? Visibility.Collapsed : Visibility.Visible;
+        TitleText.Opacity = dimTitle ? 0.6 : 1.0;
         DetailText.Text = string.IsNullOrEmpty(text.Detail) ? "" : DisplayFormatter.Separator + text.Detail;
-        var twoRows = !string.IsNullOrEmpty(text.Time);
+        _twoRows = !string.IsNullOrEmpty(text.Time);
         TimeText.Text = text.Time;
-        TimeText.Visibility = twoRows ? Visibility.Visible : Visibility.Collapsed;
-        CalendarStrip.Height = twoRows ? 30 : 16; // spans both rows
+        TimeText.Visibility = _twoRows ? Visibility.Visible : Visibility.Collapsed;
+        SizeCalendarStrip();
         ContentPanel.Opacity = stale ? 0.55 : 1.0;
 
         var fullTooltip = tooltip + Environment.NewLine + Environment.NewLine + "Click for upcoming events · Shift+drag to move";
@@ -131,6 +138,51 @@ public partial class OverlayWindow : Window
     }
 
     private string? _stripColor;
+    private string? _headsUpColor;
+    private bool _twoRows;
+    private const string DefaultHeadsUpColor = "#039be5"; // Peacock, for an event without a color
+
+    /// <summary>The strip spans one row of text, or both rows, at the current text size.</summary>
+    private void SizeCalendarStrip()
+    {
+        var scale = _settings.FontSize / AppSettings.DefaultFontSize;
+        CalendarStrip.Height = Math.Round((_twoRows ? 30 : 16) * scale);
+    }
+
+    private void ApplyFontSize()
+    {
+        ContentPanel.SetValue(TextElement.FontSizeProperty, _settings.FontSize);
+        SizeCalendarStrip();
+    }
+
+    private void SetHeadsUp(string? hex)
+    {
+        if (hex == _headsUpColor) return;
+        _headsUpColor = hex;
+        UpdateHeadsUpBrush();
+    }
+
+    /// <summary>The event color, translucent so the text stays readable on either theme. Redone on theme changes.</summary>
+    private void UpdateHeadsUpBrush()
+    {
+        if (_headsUpColor is null || !TryParseColor(_headsUpColor, out var c))
+        {
+            HeadsUp.Background = Brushes.Transparent;
+            return;
+        }
+        c.A = _lightTheme ? (byte)0x45 : (byte)0x60;
+        var brush = new SolidColorBrush(c);
+        brush.Freeze();
+        HeadsUp.Background = brush;
+    }
+
+    private static bool TryParseColor(string? hex, out Color color)
+    {
+        color = default;
+        if (string.IsNullOrWhiteSpace(hex)) return false;
+        try { color = (Color)ColorConverter.ConvertFromString(hex.Trim()); return true; }
+        catch (FormatException) { return false; }
+    }
 
     private void SetCalendarStrip(string? hex)
     {
@@ -213,7 +265,7 @@ public partial class OverlayWindow : Window
 
         var dpi = GetDpiForWindow(_hwnd);
         var scale = dpi > 0 ? dpi / 96.0 : 1.0;
-        var placement = _tracker.Compute(_hwnd, scale, TrayGapDip + _settings.OffsetDip);
+        var placement = _tracker.Compute(_hwnd, scale, TrayGapDip + _settings.OffsetDip, _settings.HideInFullscreen);
 
         if (placement.Reason != _lastPlacementReason)
         {
@@ -264,8 +316,16 @@ public partial class OverlayWindow : Window
             Dispatcher.BeginInvoke(ApplyTheme);
     }
 
+    private void OnSettingsChanged(SettingsChange what)
+    {
+        if (what.HasFlag(SettingsChange.Theme)) ApplyTheme();
+        if (what.HasFlag(SettingsChange.Placement)) ApplyFontSize();
+        UpdatePlacement();
+    }
+
     private void OnClosed(object? sender, EventArgs e)
     {
+        _settings.Changed -= OnSettingsChanged;
         _placementTimer.Stop();
         if (_winEventHook != IntPtr.Zero) UnhookWinEvent(_winEventHook);
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
@@ -276,14 +336,14 @@ public partial class OverlayWindow : Window
 
     private void ApplyTheme()
     {
-        var light = false;
-        try
+        var light = _settings.Theme switch
         {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            light = key?.GetValue("SystemUsesLightTheme") is int v && v == 1;
-        }
-        catch { /* default to dark */ }
+            OverlayTheme.Light => true,
+            OverlayTheme.Dark => false,
+            _ => SystemUsesLightTheme(),
+        };
         _lightTheme = light;
+        UpdateHeadsUpBrush();
 
         var fg = new SolidColorBrush(light ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Colors.White);
         fg.Freeze();
@@ -309,6 +369,17 @@ public partial class OverlayWindow : Window
             Set("MenuHover", light ? Color.FromArgb(0x0A, 0, 0, 0) : Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF));
             Set("MenuPressed", light ? Color.FromArgb(0x06, 0, 0, 0) : Color.FromArgb(0x0A, 0xFF, 0xFF, 0xFF));
         }
+    }
+
+    /// <summary>The Windows (taskbar) theme, which can differ from the apps theme.</summary>
+    private static bool SystemUsesLightTheme()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            return key?.GetValue("SystemUsesLightTheme") is int v && v == 1;
+        }
+        catch { return false; /* default to dark */ }
     }
 
     // ---------------------------------------------------------------- mouse
@@ -341,7 +412,7 @@ public partial class OverlayWindow : Window
         _dragging = false; // first: releasing capture raises LostMouseCapture, which calls this again
         if (Root.IsMouseCaptured) Root.ReleaseMouseCapture();
         if (!Root.IsMouseOver) Hover.Background = Brushes.Transparent;
-        _settings.Save();
+        _settings.SaveAndNotify(SettingsChange.Placement);
     }
 
     private void OnMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -404,27 +475,20 @@ public partial class OverlayWindow : Window
         _showTimeItem.Click += (_, _) =>
         {
             _settings.ShowEventTime = _showTimeItem.IsChecked;
-            _settings.Save();
-            _settingsWindow?.Reload();
-            DisplayOptionsChanged?.Invoke();
+            _settings.SaveAndNotify(SettingsChange.Display);
         };
         menu.Items.Add(_showTimeItem);
 
         _autoStartItem = new MenuItem { Header = "Start with Windows", IsCheckable = true };
-        _autoStartItem.Click += (_, _) =>
-        {
-            AutoStart.SetByUser(_autoStartItem.IsChecked, _settings);
-            _settingsWindow?.Reload();
-        };
+        _autoStartItem.Click += (_, _) => AutoStart.SetByUser(_autoStartItem.IsChecked, _settings);
         menu.Items.Add(_autoStartItem);
 
         Item("Reset position", () =>
         {
             _settings.OffsetDip = 0;
-            _settings.Save();
-            UpdatePlacement();
+            _settings.SaveAndNotify(SettingsChange.Placement);
         });
-        Item("Settings", OpenSettings);
+        Item("Settings", () => SettingsRequested?.Invoke());
         menu.Items.Add(new Separator());
         Item("Sign out", () => SignOutRequested?.Invoke());
         Item("Exit", () => ExitRequested?.Invoke());
@@ -485,30 +549,6 @@ public partial class OverlayWindow : Window
     private bool IsCursorOverOverlay() =>
         GetCursorPos(out var p) && GetWindowRect(_hwnd, out var r)
         && p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom;
-
-    // ---------------------------------------------------------------- settings window
-
-    private SettingsWindow? _settingsWindow;
-
-    /// <summary>Opens the Settings window, or brings it back if it's already open.</summary>
-    private void OpenSettings()
-    {
-        CloseAgenda();
-        if (_settingsWindow is { } open)
-        {
-            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
-            open.Activate();
-            return;
-        }
-
-        // No Owner: an owned window always sits above its owner, and the overlay is topmost.
-        var window = new SettingsWindow(_settings);
-        window.DisplayOptionsChanged += () => DisplayOptionsChanged?.Invoke();
-        window.Closed += (_, _) => { if (ReferenceEquals(_settingsWindow, window)) _settingsWindow = null; };
-        _settingsWindow = window;
-        window.Show();
-        window.Activate();
-    }
 
     // ---------------------------------------------------------------- agenda flyout
 

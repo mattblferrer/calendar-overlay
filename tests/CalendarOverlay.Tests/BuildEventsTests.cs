@@ -72,4 +72,68 @@ public class BuildEventsTests
     [InlineData(HttpStatusCode.InternalServerError, null, false)]
     public void Only_unreadable_calendars_are_skipped(HttpStatusCode status, string? reason, bool skipped) =>
         Assert.Equal(skipped, GoogleCalendarSource.IsUnreadableCalendar(status, reason));
+
+    [Fact]
+    public void Unanswered_invitation_needs_a_response()
+    {
+        var e = Assert.Single(Build((Cal("Mine"), [Meeting("m1", Start, "needsAction")])));
+        Assert.True(e.NeedsResponse);
+    }
+
+    [Theory]
+    [InlineData("accepted")]
+    [InlineData("tentative")]
+    public void Answered_on_another_copy_does_not_need_a_response(string otherCopy)
+    {
+        var e = Assert.Single(Build(
+            (Cal("Mine"), [Meeting("m1", Start, "needsAction")]),
+            (Cal("Team"), [Meeting("m1", Start, otherCopy)])));
+        Assert.False(e.NeedsResponse);
+    }
+
+    [Fact]
+    public void Event_without_attendees_needs_no_response()
+    {
+        Assert.False(Assert.Single(Build((Cal("Mine"), [Meeting("m1", Start)]))).NeedsResponse);
+    }
+
+    [Fact]
+    public void Meeting_link_from_meet_or_a_conferencing_add_on()
+    {
+        var meet = Meeting("m1", Start);
+        meet.HangoutLink = "https://meet.google.com/aaa-bbbb-ccc";
+        var addOn = Meeting("m2", Start.AddHours(1));
+        addOn.ConferenceData = new ConferenceData
+        {
+            EntryPoints =
+            [
+                new EntryPoint { EntryPointType = "phone", Uri = "tel:+1-555-0100" },
+                new EntryPoint { EntryPointType = "video", Uri = "https://zoom.example.com/j/123" },
+            ],
+        };
+        var none = Meeting("m3", Start.AddHours(2));
+
+        var events = Build((Cal("Mine"), [meet, addOn, none]));
+        Assert.Equal(["https://meet.google.com/aaa-bbbb-ccc", "https://zoom.example.com/j/123", null], events.Select(e => e.MeetingLink));
+    }
+
+    [Fact]
+    public void Non_web_meeting_links_are_ignored()
+    {
+        var e = Meeting("m1", Start);
+        e.ConferenceData = new ConferenceData { EntryPoints = [new EntryPoint { EntryPointType = "video", Uri = "file:///C:/x.exe" }] };
+        Assert.Null(GoogleCalendarSource.MeetingLink(e));
+    }
+
+    [Theory]
+    [InlineData(true, false, false, true)]   // visible in Google
+    [InlineData(false, false, false, false)] // hidden in Google
+    [InlineData(false, true, false, true)]   // hidden, but hidden calendars included
+    [InlineData(true, false, true, false)]   // unchecked in Settings
+    [InlineData(false, true, true, false)]
+    public void Calendar_inclusion(bool visibleInGoogle, bool includeHidden, bool excluded, bool expected)
+    {
+        var cal = new CalendarInfo("cal1", "Cal", "#039be5", visibleInGoogle, Primary: false);
+        Assert.Equal(expected, GoogleCalendarSource.IsIncluded(cal, includeHidden, excluded ? ["cal1"] : []));
+    }
 }

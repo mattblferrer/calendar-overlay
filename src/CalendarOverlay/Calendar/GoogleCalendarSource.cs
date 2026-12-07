@@ -86,19 +86,27 @@ internal sealed class GoogleCalendarSource
         Log.Write("Signed out");
     }
 
-    /// <summary>Timed events from about 12h ago to 7 days ahead, across all visible calendars.</summary>
-    public async Task<List<CalendarEvent>> FetchAsync(DateTimeOffset now, CancellationToken ct)
+    /// <summary>
+    /// Timed events from about 12h ago to 7 days ahead, across the calendars the user picked. Also returns
+    /// every calendar (for the Settings window) and the account's email (the primary calendar's ID).
+    /// </summary>
+    public async Task<FetchResult> FetchAsync(DateTimeOffset now, CancellationToken ct)
     {
         var service = _service ?? throw new AuthRequiredException("Not signed in");
         try
         {
-            var calendars = await ListCalendarsAsync(service, ct);
+            var all = await ListCalendarsAsync(service, ct);
+            var infos = all.Select(ToInfo).ToList();
+            var included = all
+                .Where(c => IsIncluded(ToInfo(c), _settings.IncludeHiddenCalendars, _settings.ExcludedCalendarIds))
+                .ToList();
             var palette = _eventPalette ??= await GetEventPaletteAsync(service, ct);
             var timeMin = now.AddHours(-12);
             var timeMax = now.AddDays(7);
 
-            var perCalendar = await Task.WhenAll(calendars.Select(cal => ListCalendarEventsAsync(service, cal, timeMin, timeMax, ct)));
-            return BuildEvents(perCalendar, palette);
+            var perCalendar = await Task.WhenAll(included.Select(cal => ListCalendarEventsAsync(service, cal, timeMin, timeMax, ct)));
+            var email = infos.FirstOrDefault(c => c.Primary)?.Id;
+            return new FetchResult(BuildEvents(perCalendar, palette), infos, email is not null && email.Contains('@') ? email : null);
         }
         catch (TokenResponseException ex)
         {
@@ -126,10 +134,19 @@ internal sealed class GoogleCalendarSource
         return result
             .Where(c => c.Deleted != true)
             .Where(c => c.AccessRole != "freeBusyReader") // no titles available
-            .Where(c => _settings.IncludeHiddenCalendars || (c.Selected == true && c.Hidden != true))
-            .Where(c => !_settings.ExcludedCalendarIds.Contains(c.Id))
             .ToList();
     }
+
+    private static CalendarInfo ToInfo(CalendarListEntry c) => new(
+        c.Id, c.SummaryOverride ?? c.Summary ?? c.Id, Core.GoogleColors.ToWebsiteShade(c.BackgroundColor),
+        VisibleInGoogle: c.Selected == true && c.Hidden != true, Primary: c.Primary == true);
+
+    /// <summary>
+    /// Calendars that are checked in Google Calendar (or all of them, with <paramref name="includeHidden"/>),
+    /// minus the ones unchecked in Settings.
+    /// </summary>
+    internal static bool IsIncluded(CalendarInfo c, bool includeHidden, IReadOnlyCollection<string> excluded) =>
+        (includeHidden || c.VisibleInGoogle) && !excluded.Contains(c.Id);
 
     /// <summary>
     /// Google's event color palette. Returns null (not cached, retried next fetch) if it can't be
@@ -220,11 +237,9 @@ internal sealed class GoogleCalendarSource
     {
         // Each calendar's copy of a meeting has its own "self" attendee, so a teammate's copy of a meeting you
         // declined looks accepted. If any copy you can see is declined by you, drop them all.
-        var declined = perCalendar
-            .SelectMany(c => c.Items)
-            .Where(e => IsDeclinedBySelf(e) && e.Start?.DateTimeDateTimeOffset is not null)
-            .Select(e => (MeetingKey(e), e.Start.DateTimeDateTimeOffset!.Value))
-            .ToHashSet();
+        var declined = OccurrencesWhere(perCalendar, e => SelfResponse(e) == "declined");
+        // Likewise an invitation answered on any copy isn't unanswered, even if another copy still says so.
+        var answered = OccurrencesWhere(perCalendar, e => SelfResponse(e) is "accepted" or "tentative");
 
         var result = new List<(string Key, CalendarEvent Event)>();
         foreach (var (cal, items) in perCalendar)
@@ -237,8 +252,9 @@ internal sealed class GoogleCalendarSource
                 var start = e.Start.DateTimeDateTimeOffset!.Value;
                 if (declined.Contains((MeetingKey(e), start))) continue;
                 var end = e.End?.DateTimeDateTimeOffset ?? start;
+                var needsResponse = SelfResponse(e) == "needsAction" && !answered.Contains((MeetingKey(e), start));
                 result.Add((MeetingKey(e), new CalendarEvent(e.Id, e.Summary ?? "", start, end, calendarName, e.HtmlLink,
-                    ResolveColor(e.ColorId, palette, calendarColor))));
+                    ResolveColor(e.ColorId, palette, calendarColor), MeetingLink(e), needsResponse)));
             }
         }
 
@@ -253,8 +269,28 @@ internal sealed class GoogleCalendarSource
     /// <summary>Identifies one occurrence across calendars, together with its start time.</summary>
     private static string MeetingKey(Event e) => e.ICalUID ?? e.Id;
 
-    private static bool IsDeclinedBySelf(Event e) =>
-        e.Attendees?.FirstOrDefault(a => a.Self == true)?.ResponseStatus == "declined";
+    private static HashSet<(string, DateTimeOffset)> OccurrencesWhere(
+        IReadOnlyList<(CalendarListEntry Calendar, IList<Event> Items)> perCalendar, Func<Event, bool> predicate) =>
+        perCalendar
+            .SelectMany(c => c.Items)
+            .Where(e => predicate(e) && e.Start?.DateTimeDateTimeOffset is not null)
+            .Select(e => (MeetingKey(e), e.Start.DateTimeDateTimeOffset!.Value))
+            .ToHashSet();
+
+    /// <summary>The user's own response on this copy ("accepted", "declined", "tentative", "needsAction"), if invited.</summary>
+    private static string? SelfResponse(Event e) => e.Attendees?.FirstOrDefault(a => a.Self == true)?.ResponseStatus;
+
+    private static bool IsDeclinedBySelf(Event e) => SelfResponse(e) == "declined";
+
+    /// <summary>The Meet link, or a conferencing add-on's video entry point (Zoom, Teams). Only http(s) links.</summary>
+    internal static string? MeetingLink(Event e)
+    {
+        var link = e.HangoutLink
+            ?? e.ConferenceData?.EntryPoints?.FirstOrDefault(p => p.EntryPointType == "video" && !string.IsNullOrEmpty(p.Uri))?.Uri;
+        return Uri.TryCreate(link, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
+            ? link
+            : null;
+    }
 
     internal static bool ShouldShow(Event e)
     {

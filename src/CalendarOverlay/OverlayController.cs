@@ -14,9 +14,10 @@ namespace CalendarOverlay;
 
 /// <summary>
 /// Owns the app state: fetches from Google on a schedule, recomputes Now/Next locally
-/// every few seconds, and pushes text into the overlay window. All members run on the UI thread.
+/// every few seconds, and pushes text into the overlay window. Also opens the Settings window and gives it the
+/// calendar list and account (<see cref="ISettingsHost"/>). All members run on the UI thread.
 /// </summary>
-internal sealed class OverlayController
+internal sealed class OverlayController : ISettingsHost
 {
     private enum Status { Starting, NoCredentials, SigningIn, AuthRequired, Ok, FetchFailed }
 
@@ -31,7 +32,12 @@ internal sealed class OverlayController
     private readonly DispatcherTimer _renderTimer;
     private readonly DispatcherTimer _fetchTimer;
 
+    private readonly DispatcherTimer _settingsRefetch;
+
     private List<CalendarEvent> _events = [];
+    private List<CalendarInfo> _calendars = [];
+    private string? _accountEmail;
+    private SettingsWindow? _settingsWindow;
     private DateTimeOffset? _lastSuccess;
     private Status _status = Status.Starting;
     private string? _lastError;
@@ -41,6 +47,9 @@ internal sealed class OverlayController
     // Sign-out cancels the running one and waits for it, so a late result can't undo the sign-out.
     private readonly SemaphoreSlim _gate = new(1, 1);
     private CancellationTokenSource? _operationCts;
+    // Set when the calendar choice changed while a Google operation was running; that fetch may have used the old
+    // choice, so another one follows it.
+    private bool _refreshQueued;
 
     public OverlayController(OverlayWindow window, AppSettings settings, TimeProvider time)
     {
@@ -55,10 +64,19 @@ internal sealed class OverlayController
         _fetchTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(Math.Max(1, settings.RefreshMinutes)) };
         _fetchTimer.Tick += async (_, _) => await RefreshAsync();
 
+        // Ticking several calendars in a row should cause one refetch, not one per click.
+        _settingsRefetch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+        _settingsRefetch.Tick += async (_, _) =>
+        {
+            _settingsRefetch.Stop();
+            await RefreshAsync(queueIfBusy: true);
+        };
+
         _window.Clicked += OnClicked;
         _window.RefreshRequested += async () => await RefreshAsync();
         _window.SignOutRequested += async () => await SignOutAsync(clearData: true);
-        _window.DisplayOptionsChanged += Render;
+        _window.SettingsRequested += OpenSettings;
+        _settings.Changed += OnSettingsChanged;
 
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         SystemEvents.TimeChanged += OnTimeChanged;
@@ -70,6 +88,8 @@ internal sealed class OverlayController
         if (EventCache.Load() is { } cache)
         {
             _events = cache.Events;
+            _calendars = cache.Calendars ?? [];
+            _accountEmail = cache.AccountEmail;
             _lastSuccess = cache.FetchedAt;
         }
 
@@ -85,6 +105,9 @@ internal sealed class OverlayController
     {
         _renderTimer.Stop();
         _fetchTimer.Stop();
+        _settingsRefetch.Stop();
+        _settings.Changed -= OnSettingsChanged;
+        _settingsWindow?.Close();
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         SystemEvents.TimeChanged -= OnTimeChanged;
         NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
@@ -136,9 +159,16 @@ internal sealed class OverlayController
         await RefreshAsync();
     }
 
-    private async Task RefreshAsync()
+    /// <param name="queueIfBusy">
+    /// If another Google operation is running, fetch again after it instead of skipping (calendar choice changed).
+    /// </param>
+    private async Task RefreshAsync(bool queueIfBusy = false)
     {
-        if (_gate.CurrentCount == 0) return;
+        if (_gate.CurrentCount == 0)
+        {
+            if (queueIfBusy) _refreshQueued = true;
+            return;
+        }
         if (!_source.IsSignedIn)
         {
             // Credentials may have been added since the last attempt; don't pop a browser unprompted
@@ -149,18 +179,21 @@ internal sealed class OverlayController
         }
 
         if (!_gate.Wait(0)) return;
+        _refreshQueued = false; // this fetch reads the current settings
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             _operationCts = cts;
             var now = _time.GetUtcNow();
-            var events = await _source.FetchAsync(now, cts.Token);
-            _events = events;
+            var result = await _source.FetchAsync(now, cts.Token);
+            _events = result.Events;
+            _calendars = result.Calendars;
+            _accountEmail = result.AccountEmail;
             _lastSuccess = now;
             _lastError = null;
-            EventCache.Save(new EventCacheData(now, events));
+            EventCache.Save(new EventCacheData(now, result.Events, result.Calendars, result.AccountEmail));
             SetStatus(Status.Ok);
-            Log.Write($"Fetched {events.Count} events");
+            Log.Write($"Fetched {result.Events.Count} events");
         }
         catch (AuthRequiredException ex)
         {
@@ -179,6 +212,12 @@ internal sealed class OverlayController
             _operationCts = null;
             _gate.Release();
         }
+
+        if (_refreshQueued)
+        {
+            _refreshQueued = false;
+            await RefreshAsync();
+        }
     }
 
     /// <summary>
@@ -195,6 +234,8 @@ internal sealed class OverlayController
             if (clearData)
             {
                 _events = [];
+                _calendars = [];
+                _accountEmail = null;
                 _lastSuccess = null;
                 EventCache.Delete();
             }
@@ -271,6 +312,18 @@ internal sealed class OverlayController
     {
         _status = status;
         Render();
+        StateChanged?.Invoke();
+    }
+
+    private void OnSettingsChanged(SettingsChange what)
+    {
+        if (what.HasFlag(SettingsChange.Fetch))
+        {
+            _fetchTimer.Interval = TimeSpan.FromMinutes(Math.Max(1, _settings.RefreshMinutes));
+            _settingsRefetch.Stop();
+            _settingsRefetch.Start();
+        }
+        Render();
     }
 
     private void Render()
@@ -312,14 +365,8 @@ internal sealed class OverlayController
             }
         }
 
-        var selection = EventSelector.Select(_events, now);
-        var text = DisplayFormatter.Format(selection, now, tz, culture, _settings.ShowOverlapCount, _settings.ShowEventTime);
-        _shownEvent = selection switch
-        {
-            CurrentSelection c => c.Event,
-            NextSelection n => n.Event,
-            _ => null,
-        };
+        var view = OverlayView.Build(_events, now, tz, culture, _settings.DisplayOptions);
+        _shownEvent = view.Shown;
 
         // Stale if a fetch failed, sign-in lapsed, or no successful fetch for over two refresh intervals.
         var staleAfter = TimeSpan.FromMinutes(Math.Max(1, _settings.RefreshMinutes) * 2 + 1);
@@ -327,12 +374,14 @@ internal sealed class OverlayController
             || _lastSuccess is null
             || now - _lastSuccess.Value > staleAfter;
 
-        var tip = new StringBuilder(BuildTooltip(selection, now, tz, culture));
+        // The tooltip describes the next event even when the text doesn't (free time, or past the look-ahead).
+        var tip = new StringBuilder(BuildTooltip(view.Selection, now, tz, culture));
+        if (view.DimTitle) tip.Append("\nYou haven't responded to this invitation.");
         tip.Append("\n\n").Append(syncLine);
         if (_status is Status.AuthRequired) tip.Append("\nSign-in expired: click to sign in again.");
         else if (_status is Status.FetchFailed) tip.Append("\nCouldn't refresh: ").Append(_lastError);
 
-        _window.SetContent(text, tip.ToString(), stale, _shownEvent?.Color);
+        _window.SetContent(view.Text, tip.ToString(), stale, _shownEvent?.Color, view.HeadsUp, view.DimTitle);
     }
 
     private string ErrorSuffix() => _lastError is null ? "" : $"\n\n({_lastError})";
@@ -375,8 +424,7 @@ internal sealed class OverlayController
         switch (_status)
         {
             case Status.NoCredentials:
-                AppPaths.EnsureDataDir();
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppPaths.DataDir}\"") { UseShellExecute = true });
+                OpenDataFolder();
                 return;
             case Status.AuthRequired:
                 // Drop the dead token so the broker goes to the browser instead of reusing it.
@@ -399,7 +447,8 @@ internal sealed class OverlayController
         var now = _time.GetUtcNow();
         var tz = TimeZoneInfo.Local;
         var culture = CultureInfo.CurrentCulture;
-        var rows = Agenda.Build(_events, now, tz, culture, Agenda.ClampUpcomingCount(_settings.UpcomingEventCount));
+        var rows = Agenda.Build(_events, now, tz, culture, Agenda.ClampUpcomingCount(_settings.UpcomingEventCount),
+            _settings.EventClickAction, _settings.UnansweredEvents);
 
         var footer = _lastSuccess is { } ls
             ? $"Synced {TimeZoneInfo.ConvertTime(ls, tz).ToString("t", culture)}"
@@ -407,5 +456,64 @@ internal sealed class OverlayController
         if (_status is Status.FetchFailed) footer = "Offline · " + footer;
 
         _window.ShowAgenda(rows, footer);
+    }
+
+    // ---------------------------------------------------------------- settings window
+
+    private void OpenSettings()
+    {
+        _window.CloseAgenda();
+        if (_settingsWindow is { } open)
+        {
+            if (open.WindowState == System.Windows.WindowState.Minimized) open.WindowState = System.Windows.WindowState.Normal;
+            open.Activate();
+            return;
+        }
+
+        // No Owner: an owned window always sits above its owner, and the overlay is topmost.
+        var window = new SettingsWindow(_settings, this);
+        window.Closed += (_, _) => { if (ReferenceEquals(_settingsWindow, window)) _settingsWindow = null; };
+        _settingsWindow = window;
+        window.Show();
+        window.Activate();
+    }
+
+    public event Action? StateChanged;
+
+    public IReadOnlyList<CalendarInfo> Calendars => _calendars;
+
+    public string? AccountEmail => _accountEmail;
+
+    public bool IsSignedIn => _source.IsSignedIn;
+
+    public string AccountStatus => _status switch
+    {
+        Status.NoCredentials => $"Setup needed: no credentials.json in {AppPaths.DataDir}",
+        Status.SigningIn or Status.Starting when !_source.IsSignedIn => "Signing in… finish in your browser",
+        Status.AuthRequired => "Not signed in",
+        _ when _source.IsSignedIn => _accountEmail is null ? "Signed in" : $"Signed in as {_accountEmail}",
+        _ => "Not signed in",
+    };
+
+    /// <summary>Same as clicking the overlay when it asks to sign in or set up.</summary>
+    public async void SignIn()
+    {
+        if (_status is Status.NoCredentials && GoogleCalendarSource.FindCredentialsFile() is null)
+        {
+            OpenDataFolder();
+            return;
+        }
+        // Only drop the token when it's dead (it would be reused instead of asking the browser). Offline at boot,
+        // the stored token is fine and signing in just retries with it.
+        if (_status is Status.AuthRequired) await SignOutAsync(clearData: false);
+        await SignInAndRefreshAsync();
+    }
+
+    public async void SignOut() => await SignOutAsync(clearData: true);
+
+    internal static void OpenDataFolder()
+    {
+        AppPaths.EnsureDataDir();
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppPaths.DataDir}\"") { UseShellExecute = true });
     }
 }

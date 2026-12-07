@@ -69,7 +69,8 @@ public partial class AgendaWindow : Window
         Grid.SetColumn(strip, 0);
         grid.Children.Add(strip);
 
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        // Unanswered invitations are dimmed when that's the setting (Agenda decides).
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Opacity = row.Dimmed ? 0.6 : 1.0 };
         text.Children.Add(new TextBlock
         {
             Text = row.Title,
@@ -103,7 +104,9 @@ public partial class AgendaWindow : Window
             Style = (Style)FindResource("RowButton"),
             Padding = new Thickness(10, 6, 10, 6),
             Content = grid,
-            ToolTip = $"{row.Title}\n{row.When}\n{row.CalendarName}",
+            ToolTip = $"{row.Title}\n{row.When}\n{row.CalendarName}"
+                + (row.Dimmed ? "\nYou haven't responded" : "")
+                + (row.OpensMeeting ? "\n\nClick to join the meeting" : ""),
         };
         AutomationName(button, $"{row.Title}, {row.When}, {row.CalendarName}");
         button.Click += (_, _) => Open(row.Link ?? CalendarUrl);

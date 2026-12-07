@@ -6,6 +6,8 @@ namespace CalendarOverlay.Core;
 /// <summary>One row of the agenda flyout, already formatted for display.</summary>
 /// <param name="When">Time range, e.g. "5:15 PM – 5:45 PM" or "Tomorrow, 9:00 AM – 9:30 AM".</param>
 /// <param name="Relative">Short countdown on the right, e.g. "Now", "in 25m"; empty for events past 24 hours.</param>
+/// <param name="Link">What clicking the row opens: the meeting link or the event in Google Calendar (see <see cref="OpensMeeting"/>).</param>
+/// <param name="Dimmed">An unanswered invitation, and those are set to be dimmed.</param>
 public sealed record AgendaRow(
     string Title,
     string When,
@@ -13,7 +15,9 @@ public sealed record AgendaRow(
     string CalendarName,
     string? Color,
     string? Link,
-    bool IsNow);
+    bool IsNow,
+    bool Dimmed = false,
+    bool OpensMeeting = false);
 
 public static class Agenda
 {
@@ -27,16 +31,18 @@ public static class Agenda
     /// <summary>
     /// Events in progress (soonest to end first), followed by the next <paramref name="upcomingCount"/>
     /// events that haven't started yet. Same interval rules as <see cref="EventSelector"/>:
-    /// start-inclusive, end-exclusive.
+    /// start-inclusive, end-exclusive. Unanswered invitations are hidden or dimmed as set.
     /// </summary>
     public static IReadOnlyList<AgendaRow> Build(
         IEnumerable<CalendarEvent> events,
         DateTimeOffset now,
         TimeZoneInfo timeZone,
         CultureInfo culture,
-        int upcomingCount = DefaultUpcomingCount)
+        int upcomingCount = DefaultUpcomingCount,
+        EventClickAction clickAction = EventClickAction.OpenInCalendar,
+        UnansweredEvents unanswered = UnansweredEvents.Show)
     {
-        var list = events.ToList();
+        var list = OverlayView.Visible(events, unanswered);
 
         var current = list
             .Where(e => e.Start <= now && now < e.End)
@@ -51,16 +57,22 @@ public static class Agenda
             .Concat(upcoming.Select(e => Row(e, isNow: false)))
             .ToList();
 
-        AgendaRow Row(CalendarEvent e, bool isNow) => new(
-            DisplayFormatter.CleanTitle(e.Title),
-            FormatWhen(e, now, timeZone, culture),
-            isNow ? "Now"
-                : e.Start - now < DisplayFormatter.RelativeLimit ? $"in {DisplayFormatter.FormatDuration(e.Start - now)}"
-                : "",
-            e.CalendarName,
-            e.Color,
-            e.HtmlLink,
-            isNow);
+        AgendaRow Row(CalendarEvent e, bool isNow)
+        {
+            var join = clickAction == EventClickAction.JoinMeeting && !string.IsNullOrEmpty(e.MeetingLink);
+            return new(
+                DisplayFormatter.CleanTitle(e.Title),
+                FormatWhen(e, now, timeZone, culture),
+                isNow ? "Now"
+                    : e.Start - now < DisplayFormatter.RelativeLimit ? $"in {DisplayFormatter.FormatDuration(e.Start - now)}"
+                    : "",
+                e.CalendarName,
+                e.Color,
+                join ? e.MeetingLink : e.HtmlLink,
+                isNow,
+                Dimmed: unanswered == UnansweredEvents.Dim && e.NeedsResponse,
+                OpensMeeting: join);
+        }
     }
 
     /// <summary>"5:15 PM – 5:45 PM", prefixed with "Tomorrow, " or "Sat, " when not today.</summary>

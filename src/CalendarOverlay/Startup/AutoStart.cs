@@ -40,6 +40,6 @@ internal static class AutoStart
         try { Set(enabled); }
         catch (Exception ex) { Log.Write($"AutoStart toggle failed: {ex.Message}"); }
         settings.AutoStartInitialized = true;
-        settings.Save();
+        settings.SaveAndNotify(SettingsChange.General);
     }
 }

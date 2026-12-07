@@ -97,6 +97,42 @@ public class AgendaTests
     public void Upcoming_count_is_clamped_to_the_offered_range(int stored, int expected) =>
         Assert.Equal(expected, Agenda.ClampUpcomingCount(stored));
 
+    private static CalendarEvent Meeting(string title, double startMin, string? meetingLink, bool needsResponse = false) =>
+        new(title, title, Now.AddMinutes(startMin), Now.AddMinutes(startMin + 30), "Cal", $"https://example.com/{title}",
+            MeetingLink: meetingLink, NeedsResponse: needsResponse);
+
+    [Fact]
+    public void Join_meeting_opens_the_meeting_link_when_there_is_one()
+    {
+        var rows = Agenda.Build([Meeting("Call", 30, "https://meet.example.com/abc"), Meeting("Class", 60, null)],
+            Now, TimeZoneInfo.Utc, Inv, clickAction: EventClickAction.JoinMeeting);
+        Assert.Equal("https://meet.example.com/abc", rows[0].Link);
+        Assert.True(rows[0].OpensMeeting);
+        Assert.Equal("https://example.com/Class", rows[1].Link);
+        Assert.False(rows[1].OpensMeeting);
+    }
+
+    [Fact]
+    public void Open_in_calendar_ignores_the_meeting_link()
+    {
+        var row = Assert.Single(Agenda.Build([Meeting("Call", 30, "https://meet.example.com/abc")], Now, TimeZoneInfo.Utc, Inv));
+        Assert.Equal("https://example.com/Call", row.Link);
+        Assert.False(row.OpensMeeting);
+    }
+
+    [Theory]
+    [InlineData(UnansweredEvents.Show, 2, false)]
+    [InlineData(UnansweredEvents.Dim, 2, true)]
+    [InlineData(UnansweredEvents.Hide, 1, false)]
+    public void Unanswered_invitations_follow_the_setting(UnansweredEvents setting, int count, bool firstDimmed)
+    {
+        var rows = Agenda.Build([Meeting("Invite", 30, null, needsResponse: true), Meeting("Class", 60, null)],
+            Now, TimeZoneInfo.Utc, Inv, unanswered: setting);
+        Assert.Equal(count, rows.Count);
+        Assert.Equal(firstDimmed, rows[0].Dimmed);
+        Assert.False(rows[^1].Dimmed);
+    }
+
     [Fact]
     public void Empty_when_nothing_is_coming()
     {
