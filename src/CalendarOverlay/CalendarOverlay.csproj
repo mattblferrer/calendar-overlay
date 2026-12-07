@@ -7,6 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Drawn by tools/make_icon.py. Also a WPF resource so windows can use it. -->
+    <ApplicationIcon>Assets\CalendarOverlay.ico</ApplicationIcon>
     <AssemblyName>CalendarOverlay</AssemblyName>
     <RootNamespace>CalendarOverlay</RootNamespace>
     <!-- Required by LibraryImport-generated P/Invoke stubs -->
@@ -17,6 +19,7 @@
     <InternalsVisibleTo Include="CalendarOverlay.Tests" />
     <!-- WPF leaves System.IO out of implicit usings (Path clashes with Shapes.Path) -->
     <Using Include="System.IO" />
+    <Resource Include="Assets\CalendarOverlay.ico" />
   </ItemGroup>
 
   <ItemGroup>

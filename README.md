@@ -160,6 +160,8 @@ src/CalendarOverlay/
   Core/GoogleColors.cs              maps Google's API colors to the shades the website shows
   Settings/                         settings.json, data paths, log
   Startup/AutoStart.cs              Start with Windows (HKCU Run key)
+  Assets/CalendarOverlay.ico        app icon (exe, Settings window)
+tools/make_icon.py                  draws the app icon (Python + Pillow); rerun after changing it
 tests/CalendarOverlay.Tests/        xUnit tests for selection, formatting, filtering, colors, flyout rows, tooltip
 ```
 
