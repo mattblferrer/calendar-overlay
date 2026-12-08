@@ -500,7 +500,16 @@ public partial class OverlayWindow : Window
             // The overlay never takes focus, so a click in another app wouldn't reach this menu and it would stay
             // open. Like tray icon menus, bring it to the foreground: then a click anywhere else takes the
             // foreground away, which the foreground hook (and WPF's own capture handling) turns into a close.
-            previousForeground = GetForegroundWindow();
+            // Not when one of our own windows (Settings, the setup guide) already has the foreground: then the menu
+            // works like any WPF menu and WPF has already given it keyboard focus. Activating the popup there makes
+            // WPF move keyboard focus off the menu (WM_SETFOCUS), which ends menu mode and closes it at once.
+            var foreground = GetForegroundWindow();
+            if (foreground != IntPtr.Zero && IsOwnProcess(foreground))
+            {
+                Keyboard.Focus(menu);
+                return;
+            }
+            previousForeground = foreground;
             if (PresentationSource.FromVisual(menu) is HwndSource popup)
             {
                 SetForegroundWindow(popup.Handle);
