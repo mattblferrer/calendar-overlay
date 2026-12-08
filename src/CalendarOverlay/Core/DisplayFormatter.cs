@@ -50,18 +50,10 @@ public static class DisplayFormatter
 
             case NextSelection n:
                 var until = n.Event.Start - now;
-                string when;
-                if (until < RelativeLimit)
-                {
-                    when = timeStyle == TimeStyle.Clock
-                        ? $"at {ClockTime(n.Event.Start, now, timeZone, culture)}"
-                        : $"in {FormatDuration(until)}";
-                }
-                else
-                {
-                    var local = TimeZoneInfo.ConvertTime(n.Event.Start, timeZone);
-                    when = local.ToString("ddd ", culture) + local.ToString("t", culture);
-                }
+                // Past 24 hours it's never today, so the clock time carries the weekday: "Mon 9:00 AM".
+                var when = until >= RelativeLimit ? ClockTime(n.Event.Start, now, timeZone, culture)
+                    : timeStyle == TimeStyle.Clock ? $"at {ClockTime(n.Event.Start, now, timeZone, culture)}"
+                    : $"in {FormatDuration(until)}";
                 return new DisplayText("Next:", CleanTitle(n.Event.Title), when, TimeRow(n.Event));
 
             default:
@@ -76,11 +68,9 @@ public static class DisplayFormatter
     public static DisplayText FormatFreeTime(DateTimeOffset nextStart, DateTimeOffset now, TimeZoneInfo timeZone, CultureInfo culture, TimeStyle timeStyle)
     {
         var until = nextStart - now;
-        if (until < RelativeLimit && timeStyle == TimeStyle.Countdown)
-            return new DisplayText("Free", $"for {FormatDuration(until)}", "");
-        var local = TimeZoneInfo.ConvertTime(nextStart, timeZone);
-        var at = until < RelativeLimit ? ClockTime(nextStart, now, timeZone, culture) : local.ToString("ddd ", culture) + local.ToString("t", culture);
-        return new DisplayText("Free", $"until {at}", "");
+        return until < RelativeLimit && timeStyle == TimeStyle.Countdown
+            ? new DisplayText("Free", $"for {FormatDuration(until)}", "")
+            : new DisplayText("Free", $"until {ClockTime(nextStart, now, timeZone, culture)}", "");
     }
 
     /// <summary>"2:30 PM" today, "Sat 2:30 PM" on another day (local time zone).</summary>

@@ -15,7 +15,7 @@ namespace CalendarOverlay;
 /// </summary>
 public partial class AgendaWindow : Window
 {
-    private const string CalendarUrl = "https://calendar.google.com/calendar/r/day";
+    internal const string CalendarUrl = "https://calendar.google.com/calendar/r/day";
     private const double GapAboveTaskbarDip = 12;
     private const double ShadowMarginDip = 16; // must match Card's Margin in XAML
 
@@ -65,7 +65,7 @@ public partial class AgendaWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var strip = new Border { Width = 3, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(0, 2, 10, 2) };
-        if (TryParseColor(row.Color, out var c)) strip.Background = Frozen(c);
+        strip.Background = Ui.BrushFromHex(row.Color);
         Grid.SetColumn(strip, 0);
         grid.Children.Add(strip);
 
@@ -92,7 +92,7 @@ public partial class AgendaWindow : Window
             where.Children.Add(new TextBlock
             {
                 Text = "", // MapPin
-                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontFamily = Ui.IconFont,
                 FontSize = 11,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 1, 5, 0),
@@ -131,7 +131,7 @@ public partial class AgendaWindow : Window
 
     private void Open(string url)
     {
-        OverlayWindow.OpenUrl(url);
+        Ui.OpenUrl(url);
         CloseOnce();
     }
 
@@ -139,37 +139,16 @@ public partial class AgendaWindow : Window
 
     private void ApplyTheme(bool light)
     {
-        // Close to the Windows 11 flyout colors.
-        var fg = light ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Colors.White;
-        var card = light ? Color.FromRgb(0xF9, 0xF9, 0xF9) : Color.FromRgb(0x2C, 0x2C, 0x2C);
-        var border = light ? Color.FromArgb(0x1F, 0, 0, 0) : Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF);
-        var hover = light ? Color.FromArgb(0x0A, 0, 0, 0) : Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF);
-        var pressed = light ? Color.FromArgb(0x06, 0, 0, 0) : Color.FromArgb(0x0A, 0xFF, 0xFF, 0xFF);
-        var focus = light ? Color.FromArgb(0xE4, 0, 0, 0) : Colors.White;
-
-        Foreground = Frozen(fg);
-        Card.Background = Frozen(card);
-        Card.BorderBrush = Frozen(border);
-        Divider.Background = Frozen(border);
-        Resources["HoverBrush"] = Frozen(hover);
-        Resources["PressedBrush"] = Frozen(pressed);
-        Resources["FocusBrush"] = Frozen(focus);
-        Resources["ScrollThumbBrush"] = Frozen(light ? Color.FromArgb(0x72, 0, 0, 0) : Color.FromArgb(0x8B, 0xFF, 0xFF, 0xFF));
-    }
-
-    private static SolidColorBrush Frozen(Color c)
-    {
-        var b = new SolidColorBrush(c);
-        b.Freeze();
-        return b;
-    }
-
-    private static bool TryParseColor(string? hex, out Color color)
-    {
-        color = default;
-        if (string.IsNullOrWhiteSpace(hex)) return false;
-        try { color = (Color)ColorConverter.ConvertFromString(hex.Trim()); return true; }
-        catch (FormatException) { return false; }
+        // The Windows 11 flyout colors, same as the right-click menu.
+        var p = FlyoutPalette.For(light);
+        Foreground = Ui.Frozen(p.Foreground);
+        Card.Background = Ui.Frozen(p.Background);
+        Card.BorderBrush = Ui.Frozen(p.Border);
+        Divider.Background = Card.BorderBrush;
+        Resources["HoverBrush"] = Ui.Frozen(p.Hover);
+        Resources["PressedBrush"] = Ui.Frozen(p.Pressed);
+        Resources["FocusBrush"] = Ui.Frozen(p.Focus);
+        Resources["ScrollThumbBrush"] = Ui.Frozen(p.ScrollThumb);
     }
 
     private static void AutomationName(DependencyObject d, string name) =>
@@ -180,9 +159,7 @@ public partial class AgendaWindow : Window
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
         // Keep it out of Alt-Tab.
-        var hwnd = new WindowInteropHelper(this).Handle;
-        var ex = (long)GetWindowLongPtr(hwnd, GWL_EXSTYLE);
-        SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr((ex | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW));
+        ChangeExStyle(new WindowInteropHelper(this).Handle, add: WS_EX_TOOLWINDOW, remove: WS_EX_APPWINDOW);
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -193,30 +170,31 @@ public partial class AgendaWindow : Window
         PlayOpenAnimation();
     }
 
-    /// <summary>Right edge lined up with the overlay, bottom just above the taskbar (physical pixels).</summary>
+    /// <summary>
+    /// Where the visible card's bottom-right corner goes (physical pixels): right edge lined up with the overlay,
+    /// bottom just above the taskbar, both inside the work area.
+    /// </summary>
+    private bool TryGetCardCorner(out int right, out int bottom, out RECT work, out double scale)
+    {
+        right = bottom = 0;
+        work = default;
+        scale = GetScale(_anchorHwnd);
+        if (!GetWindowRect(_anchorHwnd, out var anchor) || !TryGetMonitorInfo(_anchorHwnd, out var mi)) return false;
+        work = mi.rcWork;
+        var gapPx = (int)Math.Round(GapAboveTaskbarDip * scale);
+        right = Math.Min(anchor.Right, work.Right - gapPx);
+        bottom = Math.Min(anchor.Top, work.Bottom) - gapPx;
+        return true;
+    }
+
     private void PositionAboveAnchor()
     {
-        var hwnd = new WindowInteropHelper(this).Handle;
-        if (!GetWindowRect(_anchorHwnd, out var anchor)) return;
-
-        var monitor = MonitorFromWindow(_anchorHwnd, MONITOR_DEFAULTTONEAREST);
-        var mi = new MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>() };
-        if (!GetMonitorInfo(monitor, ref mi)) return;
-
-        var dpi = GetDpiForWindow(_anchorHwnd);
-        var scale = dpi > 0 ? dpi / 96.0 : 1.0;
-        var widthPx = (int)Math.Round(ActualWidth * scale);
-        var heightPx = (int)Math.Round(ActualHeight * scale);
-        var marginPx = (int)Math.Round(ShadowMarginDip * scale);
-        var gapPx = (int)Math.Round(GapAboveTaskbarDip * scale);
-
+        if (!TryGetCardCorner(out var cardRight, out var cardBottom, out var work, out var scale)) return;
         // The visible card sits inside the window's shadow margin.
-        var cardRight = Math.Min(anchor.Right, mi.rcWork.Right - gapPx);
-        var cardBottom = Math.Min(anchor.Top, mi.rcWork.Bottom) - gapPx;
-        var x = Math.Max(mi.rcWork.Left, cardRight + marginPx - widthPx);
-        var y = Math.Max(mi.rcWork.Top, cardBottom + marginPx - heightPx);
-
-        SetWindowPos(hwnd, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        var marginPx = (int)Math.Round(ShadowMarginDip * scale);
+        var x = Math.Max(work.Left, cardRight + marginPx - (int)Math.Round(ActualWidth * scale));
+        var y = Math.Max(work.Top, cardBottom + marginPx - (int)Math.Round(ActualHeight * scale));
+        SetWindowPos(new WindowInteropHelper(this).Handle, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     }
 
     /// <summary>
@@ -225,16 +203,9 @@ public partial class AgendaWindow : Window
     /// </summary>
     private void LimitHeightToScreen()
     {
-        if (!GetWindowRect(_anchorHwnd, out var anchor)) return;
-        var monitor = MonitorFromWindow(_anchorHwnd, MONITOR_DEFAULTTONEAREST);
-        var mi = new MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>() };
-        if (!GetMonitorInfo(monitor, ref mi)) return;
-
-        var dpi = GetDpiForWindow(_anchorHwnd);
-        var scale = dpi > 0 ? dpi / 96.0 : 1.0;
-        // Same card bottom as PositionAboveAnchor; the card may reach the top of the work area.
-        var cardBottomPx = Math.Min(anchor.Top, mi.rcWork.Bottom) - GapAboveTaskbarDip * scale;
-        var availableDip = (cardBottomPx - mi.rcWork.Top) / scale;
+        if (!TryGetCardCorner(out _, out var cardBottom, out var work, out var scale)) return;
+        // The card may reach the top of the work area.
+        var availableDip = (cardBottom - work.Top) / scale;
         if (availableDip > 0) MaxHeight = availableDip + ShadowMarginDip; // the bottom shadow margin hangs below the card
     }
 
@@ -253,11 +224,5 @@ public partial class AgendaWindow : Window
         var fg = GetForegroundWindow();
         if (_previousForeground != IntPtr.Zero && (fg == IntPtr.Zero || IsOwnProcess(fg)))
             SetForegroundWindow(_previousForeground);
-    }
-
-    internal static bool IsOwnProcess(IntPtr hwnd)
-    {
-        GetWindowThreadProcessId(hwnd, out var pid);
-        return pid == (uint)Environment.ProcessId;
     }
 }

@@ -43,9 +43,7 @@ internal sealed class TaskbarTracker
         if (_tray == IntPtr.Zero || !IsWindow(_tray))
             _tray = FindWindowEx(_taskbar, IntPtr.Zero, "TrayNotifyWnd", null);
 
-        var monitor = MonitorFromWindow(_taskbar, MONITOR_DEFAULTTONEAREST);
-        var mi = new MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>() };
-        GetMonitorInfo(monitor, ref mi);
+        TryGetMonitorInfo(_taskbar, out var monitor, out var mi);
 
         // The overlay only supports a horizontal taskbar.
         if (taskbar.Width < taskbar.Height)
@@ -71,7 +69,7 @@ internal sealed class TaskbarTracker
 
         // With auto-hide on, maximized windows cover the whole monitor too, so the window-rect test
         // would hide the overlay while the taskbar is showing. The taskbar's own state decides instead.
-        if (hideForFullscreen && IsFullscreenAppActive(overlayHwnd, monitor, checkWindowRect: !autoHide, out var fullscreenDetail))
+        if (hideForFullscreen && IsFullscreenAppActive(overlayHwnd, monitor, mi.rcMonitor, checkWindowRect: !autoHide, out var fullscreenDetail))
             return new TaskbarPlacement(false, $"fullscreen app ({fullscreenDetail})", taskbar, anchorRight, anchoredToTray);
 
         return new TaskbarPlacement(true, "ok", taskbar, anchorRight, anchoredToTray);
@@ -101,7 +99,8 @@ internal sealed class TaskbarTracker
         return visibleHeight < taskbar.Height * 0.75;
     }
 
-    private static bool IsFullscreenAppActive(IntPtr overlayHwnd, IntPtr taskbarMonitor, bool checkWindowRect, out string detail)
+    private static bool IsFullscreenAppActive(
+        IntPtr overlayHwnd, IntPtr taskbarMonitor, RECT monitorRect, bool checkWindowRect, out string detail)
     {
         detail = "";
         if (SHQueryUserNotificationState(out var quns) == 0 &&
@@ -129,14 +128,13 @@ internal sealed class TaskbarTracker
         if (MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) != taskbarMonitor)
             return false;
 
-        var mi = new MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>() };
-        if (!GetMonitorInfo(taskbarMonitor, ref mi) || !GetWindowRect(fg, out var r))
+        if (monitorRect.IsEmpty || !GetWindowRect(fg, out var r))
             return false;
 
         // Covers the whole monitor (borderless fullscreen video, F11 browser, games).
         detail = cls;
-        return r.Left <= mi.rcMonitor.Left && r.Top <= mi.rcMonitor.Top
-            && r.Right >= mi.rcMonitor.Right && r.Bottom >= mi.rcMonitor.Bottom;
+        return r.Left <= monitorRect.Left && r.Top <= monitorRect.Top
+            && r.Right >= monitorRect.Right && r.Bottom >= monitorRect.Bottom;
     }
 
     /// <summary>

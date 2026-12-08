@@ -51,9 +51,9 @@ public partial class SetupWindow : Window
             else Nav.SelectedIndex++;
         };
 
-        OpenProjectButton.Click += (_, _) => OverlayWindow.OpenUrl(ProjectUrl);
-        OpenApiButton.Click += (_, _) => OverlayWindow.OpenUrl(ApiUrl);
-        OpenClientsButton.Click += (_, _) => OverlayWindow.OpenUrl(ClientsUrl);
+        OpenProjectButton.Click += (_, _) => Ui.OpenUrl(ProjectUrl);
+        OpenApiButton.Click += (_, _) => Ui.OpenUrl(ApiUrl);
+        OpenClientsButton.Click += (_, _) => Ui.OpenUrl(ClientsUrl);
         ChooseFileButton.Click += (_, _) => ChooseClientFile();
         SignInButton.Click += (_, _) =>
         {
@@ -160,7 +160,7 @@ public partial class SetupWindow : Window
         var (badge, mark) = _badges[i];
         var done = IsDone(i);
         mark.Text = done ? CheckGlyph : (i + 1).ToString();
-        if (done) mark.FontFamily = IconFont;
+        if (done) mark.FontFamily = Ui.IconFont;
         else mark.ClearValue(TextBlock.FontFamilyProperty);
         badge.SetResourceReference(Border.BorderBrushProperty, done ? "AccentFillColorDefaultBrush" : "TextFillColorSecondaryBrush");
         if (done)
@@ -176,7 +176,6 @@ public partial class SetupWindow : Window
     }
 
     private const string CheckGlyph = "";
-    private static readonly System.Windows.Media.FontFamily IconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
     private void OnHostStateChanged()
     {

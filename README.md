@@ -227,6 +227,7 @@ src/CalendarOverlay/
   SetupWindow.xaml(.cs)             first-run setup guide: Google Cloud project, client file, sign-in
   WindowStyles.xaml                 card and sidebar styles shared by the Settings and Setup windows
   MenuStyles.xaml                   Windows 11 styling for the right-click menu
+  Ui.cs                             shared WPF helpers: colors, flyout palette, opening links, single-instance windows
   Interop/TaskbarTracker.cs         finds Shell_TrayWnd / TrayNotifyWnd; auto-hide and fullscreen detection
   Interop/NativeMethods.cs          P/Invoke
   Calendar/GoogleCalendarSource.cs  OAuth, fetching, filtering, event colors
@@ -240,6 +241,7 @@ src/CalendarOverlay/
   Core/DisplayOptions.cs            the display settings and their enums
   Core/Agenda.cs                    pure flyout rows (now + next N)
   Core/GoogleColors.cs              maps Google's API colors to the shades the website shows
+  Core/Links.cs                     pure: which links the app will open (http/https only)
   Settings/                         settings.json, data paths, log
   Startup/AutoStart.cs              Start with Windows (HKCU Run key)
   Startup/Installer.cs              a downloaded exe installs itself (or replaces an older installed copy)

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http;
 using System.Net.NetworkInformation;
@@ -38,11 +37,11 @@ internal sealed class OverlayController : ISettingsHost
     private List<CalendarEvent> _events = [];
     private List<CalendarInfo> _calendars = [];
     private string? _accountEmail;
-    private SettingsWindow? _settingsWindow;
+    private readonly SingleWindow<SettingsWindow> _settingsWindow = new();
+    private readonly SingleWindow<SetupWindow> _setupWindow = new();
     private DateTimeOffset? _lastSuccess;
     private Status _status = Status.Starting;
     private string? _lastError;
-    private CalendarEvent? _shownEvent;
 
     // One Google operation at a time: sign-in, fetch or sign-out. A refresh that finds one running is skipped.
     // Sign-out cancels the running one and waits for it, so a late result can't undo the sign-out.
@@ -62,7 +61,7 @@ internal sealed class OverlayController : ISettingsHost
         _renderTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _renderTimer.Tick += (_, _) => Render();
 
-        _fetchTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(Math.Max(1, settings.RefreshMinutes)) };
+        _fetchTimer = new DispatcherTimer { Interval = settings.RefreshInterval };
         _fetchTimer.Tick += async (_, _) => await RefreshAsync();
 
         // Ticking several calendars in a row should cause one refetch, not one per click.
@@ -118,8 +117,8 @@ internal sealed class OverlayController : ISettingsHost
         _settingsRefetch.Stop();
         _updateTimer.Stop();
         _settings.Changed -= OnSettingsChanged;
-        _settingsWindow?.Close();
-        _setupWindow?.Close();
+        _settingsWindow.Close();
+        _setupWindow.Close();
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         SystemEvents.TimeChanged -= OnTimeChanged;
         NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
@@ -337,7 +336,7 @@ internal sealed class OverlayController : ISettingsHost
     {
         if (what.HasFlag(SettingsChange.Fetch))
         {
-            _fetchTimer.Interval = TimeSpan.FromMinutes(Math.Max(1, _settings.RefreshMinutes));
+            _fetchTimer.Interval = _settings.RefreshInterval;
             _settingsRefetch.Stop();
             _settingsRefetch.Start();
         }
@@ -388,72 +387,58 @@ internal sealed class OverlayController : ISettingsHost
         var now = _time.GetUtcNow();
         var tz = TimeZoneInfo.Local;
         var culture = CultureInfo.CurrentCulture;
-        var syncLine = _lastSuccess is { } ls
-            ? $"Last synced {TimeZoneInfo.ConvertTime(ls, tz).ToString("t", culture)}"
-            : "Not synced yet";
 
         // States with no usable events show a status message instead.
-        if (_events.Count == 0 || _lastSuccess is null)
+        if (StatusMessage() is { } message)
         {
-            switch (_status)
-            {
-                case Status.NoCredentials:
-                    _shownEvent = null;
-                    _window.SetContent(new DisplayText("Calendar: setup needed", "", ""),
-                        "Calendar Overlay isn't connected to Google Calendar yet.\nClick to open the setup guide.", stale: true);
-                    return;
-                case Status.AuthRequired:
-                    _shownEvent = null;
-                    _window.SetContent(new DisplayText("Calendar: sign in required", "", ""),
-                        "Click to sign in to Google Calendar." + ErrorSuffix(), stale: true);
-                    return;
-                case Status.FetchFailed when _lastSuccess is null:
-                    // Never synced and can't reach Google (e.g. autostart before Wi-Fi is up). Don't claim the
-                    // calendar is empty.
-                    _shownEvent = null;
-                    _window.SetContent(new DisplayText("Calendar: offline", "", ""),
-                        "Couldn't reach Google Calendar. It retries on its own, or click to try now." + ErrorSuffix(), stale: true);
-                    return;
-                case Status.Starting or Status.SigningIn when _lastSuccess is null:
-                    _shownEvent = null;
-                    _window.SetContent(new DisplayText("Calendar: signing in…", "", ""),
-                        "Waiting for Google sign-in to finish in your browser.", stale: true);
-                    return;
-            }
+            _window.SetContent(new DisplayText(message.Text, "", ""), message.Tooltip, stale: true);
+            return;
         }
 
         var view = OverlayView.Build(_events, now, tz, culture, _settings.DisplayOptions);
-        _shownEvent = view.Shown;
 
         // Stale if a fetch failed, sign-in lapsed, or no successful fetch for over two refresh intervals.
-        var staleAfter = TimeSpan.FromMinutes(Math.Max(1, _settings.RefreshMinutes) * 2 + 1);
         var stale = _status is Status.FetchFailed or Status.AuthRequired
             || _lastSuccess is null
-            || now - _lastSuccess.Value > staleAfter;
+            || now - _lastSuccess.Value > _settings.RefreshInterval * 2 + TimeSpan.FromMinutes(1);
 
         // The tooltip describes the next event even when the text doesn't (free time, or past the look-ahead).
         var tip = new StringBuilder(BuildTooltip(view.Selection, now, tz, culture));
         if (view.DimTitle) tip.Append("\nYou haven't responded to this invitation.");
-        tip.Append("\n\n").Append(syncLine);
+        tip.Append("\n\n").Append(SyncTime() is { } synced ? $"Last synced {synced}" : "Not synced yet");
         if (_status is Status.AuthRequired) tip.Append("\nSign-in expired: click to sign in again.");
         else if (_status is Status.FetchFailed) tip.Append("\nCouldn't refresh: ").Append(_lastError);
 
-        _window.SetContent(view.Text, tip.ToString(), stale, _shownEvent?.Color, view.HeadsUp, view.DimTitle, view.JoinLink);
+        _window.SetContent(view.Text, tip.ToString(), stale, view.Shown?.Color, view.HeadsUp, view.DimTitle, view.JoinLink);
     }
 
-    private string ErrorSuffix() => _lastError is null ? "" : $"\n\n({_lastError})";
+    /// <summary>The overlay text and tooltip while there are no events to show; null once there are.</summary>
+    private (string Text, string Tooltip)? StatusMessage()
+    {
+        if (_events.Count > 0 && _lastSuccess is not null) return null;
+        var error = _lastError is null ? "" : $"\n\n({_lastError})";
+        return _status switch
+        {
+            Status.NoCredentials => ("Calendar: setup needed",
+                "Calendar Overlay isn't connected to Google Calendar yet.\nClick to open the setup guide."),
+            Status.AuthRequired => ("Calendar: sign in required", "Click to sign in to Google Calendar." + error),
+            // Never synced and can't reach Google (e.g. autostart before Wi-Fi is up). Don't claim the calendar is empty.
+            Status.FetchFailed when _lastSuccess is null => ("Calendar: offline",
+                "Couldn't reach Google Calendar. It retries on its own, or click to try now." + error),
+            Status.Starting or Status.SigningIn when _lastSuccess is null => ("Calendar: signing in…",
+                "Waiting for Google sign-in to finish in your browser."),
+            _ => null,
+        };
+    }
+
+    /// <summary>When the last fetch succeeded, as local clock time; null if never.</summary>
+    private string? SyncTime() =>
+        _lastSuccess is { } at ? TimeZoneInfo.ConvertTime(at, TimeZoneInfo.Local).ToString("t", CultureInfo.CurrentCulture) : null;
 
     internal static string BuildTooltip(Selection selection, DateTimeOffset now, TimeZoneInfo tz, CultureInfo culture)
     {
-        string Range(CalendarEvent e)
-        {
-            var s = TimeZoneInfo.ConvertTime(e.Start, tz);
-            var en = TimeZoneInfo.ConvertTime(e.End, tz);
-            var startText = s.Date == TimeZoneInfo.ConvertTime(now, tz).Date
-                ? s.ToString("t", culture)
-                : s.ToString("ddd ", culture) + s.ToString("t", culture);
-            return $"{startText} – {en.ToString("t", culture)}";
-        }
+        string Range(CalendarEvent e) =>
+            $"{DisplayFormatter.ClockTime(e.Start, now, tz, culture)} – {TimeZoneInfo.ConvertTime(e.End, tz).ToString("t", culture)}";
 
         string Describe(CalendarEvent e) =>
             $"{DisplayFormatter.CleanTitle(e.Title)}\n{Range(e)} · {e.CalendarName}"
@@ -508,11 +493,8 @@ internal sealed class OverlayController : ISettingsHost
         var rows = Agenda.Build(_events, now, tz, culture, Agenda.ClampUpcomingCount(_settings.UpcomingEventCount),
             _settings.EventClickAction, _settings.UnansweredEvents, _settings.EventFilter);
 
-        var footer = _lastSuccess is { } ls
-            ? $"Synced {TimeZoneInfo.ConvertTime(ls, tz).ToString("t", culture)}"
-            : "Not synced yet";
+        var footer = SyncTime() is { } synced ? $"Synced {synced}" : "Not synced yet";
         if (_status is Status.FetchFailed) footer = "Offline · " + footer;
-
         _window.ShowAgenda(rows, footer);
     }
 
@@ -521,19 +503,8 @@ internal sealed class OverlayController : ISettingsHost
     private void OpenSettings()
     {
         _window.CloseAgenda();
-        if (_settingsWindow is { } open)
-        {
-            if (open.WindowState == System.Windows.WindowState.Minimized) open.WindowState = System.Windows.WindowState.Normal;
-            open.Activate();
-            return;
-        }
-
         // No Owner: an owned window always sits above its owner, and the overlay is topmost.
-        var window = new SettingsWindow(_settings, this);
-        window.Closed += (_, _) => { if (ReferenceEquals(_settingsWindow, window)) _settingsWindow = null; };
-        _settingsWindow = window;
-        window.Show();
-        window.Activate();
+        _settingsWindow.Show(() => new SettingsWindow(_settings, this));
     }
 
     public event Action? StateChanged;
@@ -598,30 +569,15 @@ internal sealed class OverlayController : ISettingsHost
 
     // ---------------------------------------------------------------- setup guide
 
-    private SetupWindow? _setupWindow;
-
     public void OpenSetup()
     {
         _window.CloseAgenda();
-        if (_setupWindow is { } open)
-        {
-            if (open.WindowState == System.Windows.WindowState.Minimized) open.WindowState = System.Windows.WindowState.Normal;
-            open.Activate();
-            return;
-        }
-
         // No Owner, like Settings: the overlay is topmost.
-        var window = new SetupWindow(this);
-        window.OpenSettingsRequested += OpenSettings;
-        window.Closed += (_, _) => { if (ReferenceEquals(_setupWindow, window)) _setupWindow = null; };
-        _setupWindow = window;
-        window.Show();
-        window.Activate();
-    }
-
-    internal static void OpenDataFolder()
-    {
-        AppPaths.EnsureDataDir();
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppPaths.DataDir}\"") { UseShellExecute = true });
+        _setupWindow.Show(() =>
+        {
+            var window = new SetupWindow(this);
+            window.OpenSettingsRequested += OpenSettings;
+            return window;
+        });
     }
 }

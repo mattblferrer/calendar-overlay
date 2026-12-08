@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -151,7 +150,7 @@ public partial class OverlayWindow : Window
         _joinLink = link;
         JoinButton.Visibility = link is null ? Visibility.Collapsed : Visibility.Visible;
         JoinButton.ToolTip = link is null ? null
-            : Uri.TryCreate(link, UriKind.Absolute, out var uri) ? $"Join the meeting ({uri.Host})" : "Join the meeting";
+            : Links.IsWeb(link, out var uri) ? $"Join the meeting ({uri.Host})" : "Join the meeting";
     }
 
     private string? _stripColor;
@@ -182,23 +181,13 @@ public partial class OverlayWindow : Window
     /// <summary>The event color, translucent so the text stays readable on either theme. Redone on theme changes.</summary>
     private void UpdateHeadsUpBrush()
     {
-        if (_headsUpColor is null || !TryParseColor(_headsUpColor, out var c))
+        if (_headsUpColor is null || !Ui.TryParseColor(_headsUpColor, out var c))
         {
             HeadsUp.Background = Brushes.Transparent;
             return;
         }
         c.A = _lightTheme ? (byte)0x45 : (byte)0x60;
-        var brush = new SolidColorBrush(c);
-        brush.Freeze();
-        HeadsUp.Background = brush;
-    }
-
-    private static bool TryParseColor(string? hex, out Color color)
-    {
-        color = default;
-        if (string.IsNullOrWhiteSpace(hex)) return false;
-        try { color = (Color)ColorConverter.ConvertFromString(hex.Trim()); return true; }
-        catch (FormatException) { return false; }
+        HeadsUp.Background = Ui.Frozen(c);
     }
 
     private void SetCalendarStrip(string? hex)
@@ -206,25 +195,10 @@ public partial class OverlayWindow : Window
         if (hex == _stripColor) return;
         _stripColor = hex;
 
-        Color color = default;
-        var ok = false;
-        if (!string.IsNullOrWhiteSpace(hex))
-        {
-            try { color = (Color)ColorConverter.ConvertFromString(hex.Trim()); ok = true; }
-            catch (FormatException) { Log.Write($"Unrecognized calendar color '{hex}'"); }
-        }
-
-        if (ok)
-        {
-            var brush = new SolidColorBrush(color);
-            brush.Freeze();
-            CalendarStrip.Background = brush;
-            CalendarStrip.Visibility = Visibility.Visible;
-        }
-        else
-        {
-            CalendarStrip.Visibility = Visibility.Collapsed;
-        }
+        var brush = Ui.BrushFromHex(hex);
+        if (brush is null && !string.IsNullOrWhiteSpace(hex)) Log.Write($"Unrecognized calendar color '{hex}'");
+        CalendarStrip.Background = brush;
+        CalendarStrip.Visibility = brush is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     // ---------------------------------------------------------------- window plumbing
@@ -234,9 +208,7 @@ public partial class OverlayWindow : Window
         _hwnd = new WindowInteropHelper(this).Handle;
 
         // Hide from Alt-Tab and never take focus.
-        var ex = (long)GetWindowLongPtr(_hwnd, GWL_EXSTYLE);
-        ex = (ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW;
-        SetWindowLongPtr(_hwnd, GWL_EXSTYLE, new IntPtr(ex));
+        ChangeExStyle(_hwnd, add: WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, remove: WS_EX_APPWINDOW);
 
         HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
 
@@ -248,7 +220,7 @@ public partial class OverlayWindow : Window
             // The callback is queued, so the foreground may already be back with us (e.g. the menu just took it
             // from another app). Only close if another process still has it.
             var fg = GetForegroundWindow();
-            if (fg != IntPtr.Zero && !AgendaWindow.IsOwnProcess(fg))
+            if (fg != IntPtr.Zero && !IsOwnProcess(fg))
             {
                 if (Root.ContextMenu is { IsOpen: true } menu) menu.IsOpen = false;
                 CloseAgenda();
@@ -280,8 +252,7 @@ public partial class OverlayWindow : Window
     {
         if (_hwnd == IntPtr.Zero) return;
 
-        var dpi = GetDpiForWindow(_hwnd);
-        var scale = dpi > 0 ? dpi / 96.0 : 1.0;
+        var scale = GetScale(_hwnd);
         var placement = _tracker.Compute(_hwnd, scale, TrayGapDip + _settings.OffsetDip, _settings.HideInFullscreen);
 
         if (placement.Reason != _lastPlacementReason)
@@ -362,42 +333,27 @@ public partial class OverlayWindow : Window
         _lightTheme = light;
         UpdateHeadsUpBrush();
 
-        var fg = new SolidColorBrush(light ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Colors.White);
-        fg.Freeze();
-        ContentPanel.SetValue(TextElement.ForegroundProperty, fg);
+        var p = FlyoutPalette.For(light);
+        ContentPanel.SetValue(TextElement.ForegroundProperty, Ui.Frozen(p.Foreground));
 
-        _hoverBrush = new SolidColorBrush(light ? Color.FromArgb(0x10, 0, 0, 0) : Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
-        _hoverBrush.Freeze();
+        _hoverBrush = Ui.Frozen(light ? Color.FromArgb(0x10, 0, 0, 0) : Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
         if (Root.IsMouseOver) Hover.Background = _hoverBrush;
 
         // The Join button: a subtle pill that brightens on hover, readable on either taskbar.
-        _joinBrush = Frozen(light ? Color.FromArgb(0x14, 0, 0, 0) : Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
-        _joinHoverBrush = Frozen(light ? Color.FromArgb(0x26, 0, 0, 0) : Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
+        _joinBrush = Ui.Frozen(light ? Color.FromArgb(0x14, 0, 0, 0) : Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
+        _joinHoverBrush = Ui.Frozen(light ? Color.FromArgb(0x26, 0, 0, 0) : Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
         JoinButton.Background = JoinButton.IsMouseOver ? _joinHoverBrush : _joinBrush;
 
-        // Context menu colors, matching the agenda flyout (Windows 11 flyout colors).
+        // Context menu colors, the same as the agenda flyout's (Windows 11 flyout colors).
         if (Root.ContextMenu is { } menu)
         {
-            void Set(string key, Color c)
-            {
-                var b = new SolidColorBrush(c);
-                b.Freeze();
-                menu.Resources[key] = b;
-            }
-            Set("MenuBg", light ? Color.FromRgb(0xF9, 0xF9, 0xF9) : Color.FromRgb(0x2C, 0x2C, 0x2C));
-            Set("MenuBorder", light ? Color.FromArgb(0x1F, 0, 0, 0) : Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
-            Set("MenuFg", light ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Colors.White);
-            Set("MenuDisabledFg", light ? Color.FromArgb(0x5C, 0, 0, 0) : Color.FromArgb(0x5D, 0xFF, 0xFF, 0xFF));
-            Set("MenuHover", light ? Color.FromArgb(0x0A, 0, 0, 0) : Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF));
-            Set("MenuPressed", light ? Color.FromArgb(0x06, 0, 0, 0) : Color.FromArgb(0x0A, 0xFF, 0xFF, 0xFF));
+            menu.Resources["MenuBg"] = Ui.Frozen(p.Background);
+            menu.Resources["MenuBorder"] = Ui.Frozen(p.Border);
+            menu.Resources["MenuFg"] = Ui.Frozen(p.Foreground);
+            menu.Resources["MenuDisabledFg"] = Ui.Frozen(p.DisabledForeground);
+            menu.Resources["MenuHover"] = Ui.Frozen(p.Hover);
+            menu.Resources["MenuPressed"] = Ui.Frozen(p.Pressed);
         }
-    }
-
-    private static SolidColorBrush Frozen(Color c)
-    {
-        var b = new SolidColorBrush(c);
-        b.Freeze();
-        return b;
     }
 
     /// <summary>The Windows (taskbar) theme, which can differ from the apps theme.</summary>
@@ -428,7 +384,7 @@ public partial class OverlayWindow : Window
     private void OnMouseMove(object sender, MouseEventArgs e)
     {
         if (!_dragging) return;
-        var scale = GetDpiForWindow(_hwnd) / 96.0;
+        var scale = GetScale(_hwnd);
         var deltaPx = PointToScreen(e.GetPosition(this)).X - _dragStartScreenX;
         // Dragging left (negative delta) increases the offset from the tray.
         _settings.OffsetDip = Math.Clamp(_dragStartOffset - deltaPx / scale, -TrayGapDip, AppSettings.MaxOffsetDip);
@@ -463,7 +419,7 @@ public partial class OverlayWindow : Window
         if (_joinLink is { } link && JoinButton.IsMouseOver)
         {
             CloseAgenda();
-            OpenUrl(link);
+            Ui.OpenUrl(link);
             return;
         }
         Clicked?.Invoke();
@@ -503,13 +459,13 @@ public partial class OverlayWindow : Window
         }
 
         // First, when the daily check found a newer release (SetUpdate).
-        _updateItem = Item("Update available", () => { if (_updateUrl is { } url) OpenUrl(url); });
+        _updateItem = Item("Update available", () => { if (_updateUrl is { } url) Ui.OpenUrl(url); });
         _updateSeparator = new Separator();
         menu.Items.Add(_updateSeparator);
         ShowUpdateItem();
 
         Item("Refresh now", () => RefreshRequested?.Invoke());
-        Item("Open Google Calendar", () => OpenUrl("https://calendar.google.com/calendar/r/day"));
+        Item("Open Google Calendar", () => Ui.OpenUrl(AgendaWindow.CalendarUrl));
         menu.Items.Add(new Separator());
 
         _showTimeItem = new MenuItem { Header = "Show event time", IsCheckable = true };
@@ -580,7 +536,7 @@ public partial class OverlayWindow : Window
             Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
             {
                 var fg = GetForegroundWindow();
-                if (fg == IntPtr.Zero || (AgendaWindow.IsOwnProcess(fg) && !IsAppWindow(fg)))
+                if (fg == IntPtr.Zero || (IsOwnProcess(fg) && !IsAppWindow(fg)))
                     SetForegroundWindow(previous);
             });
         };
@@ -644,17 +600,5 @@ public partial class OverlayWindow : Window
         var agenda = _agenda;
         _agenda = null;
         agenda?.CloseOnce();
-    }
-
-    /// <summary>Opens an http(s) URL in the default browser. Other schemes are refused.</summary>
-    internal static void OpenUrl(string url)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
-        {
-            Log.Write($"Refusing to open non-http URL: {url}");
-            return;
-        }
-        try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
-        catch (Exception ex) { Log.Write($"Failed to open URL: {ex.Message}"); }
     }
 }

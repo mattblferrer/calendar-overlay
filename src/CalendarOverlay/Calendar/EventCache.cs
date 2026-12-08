@@ -40,10 +40,7 @@ internal static class EventCache
     {
         try
         {
-            AppPaths.EnsureDataDir();
-            var tmp = AppPaths.CacheFile + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(data));
-            File.Move(tmp, AppPaths.CacheFile, overwrite: true);
+            AppPaths.WriteAtomically(AppPaths.CacheFile, JsonSerializer.Serialize(data));
         }
         catch (Exception ex)
         {

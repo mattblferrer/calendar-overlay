@@ -43,7 +43,6 @@ internal static partial class NativeMethods
     // SetWindowPos
     internal static readonly IntPtr HWND_TOPMOST = new(-1);
     internal const uint SWP_NOSIZE = 0x0001;
-    internal const uint SWP_NOMOVE = 0x0002;
     internal const uint SWP_NOACTIVATE = 0x0010;
     internal const uint SWP_NOOWNERZORDER = 0x0200;
 
@@ -176,5 +175,39 @@ internal static partial class NativeMethods
         var buffer = new char[256];
         var len = GetClassName(hWnd, buffer, buffer.Length);
         return len > 0 ? new string(buffer, 0, len) : "";
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    /// <summary>Physical pixels per DIP for the window's monitor (1.0 if Windows doesn't say).</summary>
+    internal static double GetScale(IntPtr hWnd)
+    {
+        var dpi = GetDpiForWindow(hWnd);
+        return dpi > 0 ? dpi / 96.0 : 1.0;
+    }
+
+    /// <summary>The bounds and work area of the monitor nearest to <paramref name="hWnd"/>.</summary>
+    internal static bool TryGetMonitorInfo(IntPtr hWnd, out MONITORINFO info) =>
+        TryGetMonitorInfo(hWnd, out _, out info);
+
+    internal static bool TryGetMonitorInfo(IntPtr hWnd, out IntPtr monitor, out MONITORINFO info)
+    {
+        monitor = MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST);
+        info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        return GetMonitorInfo(monitor, ref info);
+    }
+
+    /// <summary>Adds and removes extended window styles (WS_EX_*).</summary>
+    internal static void ChangeExStyle(IntPtr hWnd, long add, long remove = 0)
+    {
+        var ex = (long)GetWindowLongPtr(hWnd, GWL_EXSTYLE);
+        SetWindowLongPtr(hWnd, GWL_EXSTYLE, new IntPtr((ex | add) & ~remove));
+    }
+
+    /// <summary>The window belongs to this process (the overlay, a popup, Settings, the setup guide).</summary>
+    internal static bool IsOwnProcess(IntPtr hWnd)
+    {
+        GetWindowThreadProcessId(hWnd, out var pid);
+        return pid == (uint)Environment.ProcessId;
     }
 }

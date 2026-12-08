@@ -5,6 +5,7 @@ using Google.Apis.Auth.OAuth2;
 using Google.Apis.Auth.OAuth2.Responses;
 using Google.Apis.Calendar.v3;
 using Google.Apis.Calendar.v3.Data;
+using Google.Apis.Requests;
 using Google.Apis.Services;
 using Google.Apis.Util.Store;
 
@@ -98,7 +99,7 @@ internal sealed class GoogleCalendarSource
             var all = await ListCalendarsAsync(service, ct);
             var infos = all.Select(ToInfo).ToList();
             var included = all
-                .Where(c => IsIncluded(ToInfo(c), _settings.IncludeHiddenCalendars, _settings.ExcludedCalendarIds))
+                .Where((_, i) => IsIncluded(infos[i], _settings.IncludeHiddenCalendars, _settings.ExcludedCalendarIds))
                 .ToList();
             var palette = _eventPalette ??= await GetEventPaletteAsync(service, ct);
             var timeMin = now.AddHours(-12);
@@ -118,27 +119,23 @@ internal sealed class GoogleCalendarSource
         }
     }
 
-    private async Task<List<CalendarListEntry>> ListCalendarsAsync(CalendarService service, CancellationToken ct)
-    {
-        var result = new List<CalendarListEntry>();
-        string? pageToken = null;
-        do
-        {
-            var req = service.CalendarList.List();
-            req.PageToken = pageToken;
-            var page = await req.ExecuteAsync(ct);
-            result.AddRange(page.Items ?? []);
-            pageToken = page.NextPageToken;
-        } while (pageToken is not null);
+    private static readonly PageStreamer<CalendarListEntry, CalendarListResource.ListRequest, CalendarList, string> CalendarPages =
+        new((req, token) => req.PageToken = token, page => page.NextPageToken, page => page.Items ?? []);
 
-        return result
+    private static readonly PageStreamer<Event, EventsResource.ListRequest, Events, string> EventPages =
+        new((req, token) => req.PageToken = token, page => page.NextPageToken, page => page.Items ?? []);
+
+    private static async Task<List<CalendarListEntry>> ListCalendarsAsync(CalendarService service, CancellationToken ct) =>
+        (await CalendarPages.FetchAllAsync(service.CalendarList.List(), ct))
             .Where(c => c.Deleted != true)
             .Where(c => c.AccessRole != "freeBusyReader") // no titles available
             .ToList();
-    }
+
+    /// <summary>The calendar's name as the user sees it in Google Calendar.</summary>
+    private static string CalendarName(CalendarListEntry c) => c.SummaryOverride ?? c.Summary ?? c.Id;
 
     private static CalendarInfo ToInfo(CalendarListEntry c) => new(
-        c.Id, c.SummaryOverride ?? c.Summary ?? c.Id, Core.GoogleColors.ToWebsiteShade(c.BackgroundColor),
+        c.Id, CalendarName(c), Core.GoogleColors.ToWebsiteShade(c.BackgroundColor),
         VisibleInGoogle: c.Selected == true && c.Hidden != true, Primary: c.Primary == true);
 
     /// <summary>
@@ -207,26 +204,18 @@ internal sealed class GoogleCalendarSource
         _ => false,
     };
 
-    private static async Task<List<Event>> ListEventsAsync(
+    /// <summary>Every page: a busy calendar can have more than one in 7 days.</summary>
+    private static async Task<IList<Event>> ListEventsAsync(
         CalendarService service, string calendarId, DateTimeOffset timeMin, DateTimeOffset timeMax, CancellationToken ct)
     {
-        var result = new List<Event>();
-        string? pageToken = null;
-        do
-        {
-            var req = service.Events.List(calendarId);
-            req.SingleEvents = true; // expand recurring events into instances
-            req.OrderBy = EventsResource.ListRequest.OrderByEnum.StartTime;
-            req.TimeMinDateTimeOffset = timeMin;
-            req.TimeMaxDateTimeOffset = timeMax;
-            req.MaxResults = 250;
-            req.ShowDeleted = false;
-            req.PageToken = pageToken;
-            var page = await req.ExecuteAsync(ct);
-            result.AddRange(page.Items ?? []);
-            pageToken = page.NextPageToken; // a busy calendar can have more than one page in 7 days
-        } while (pageToken is not null);
-        return result;
+        var req = service.Events.List(calendarId);
+        req.SingleEvents = true; // expand recurring events into instances
+        req.OrderBy = EventsResource.ListRequest.OrderByEnum.StartTime;
+        req.TimeMinDateTimeOffset = timeMin;
+        req.TimeMaxDateTimeOffset = timeMax;
+        req.MaxResults = 250;
+        req.ShowDeleted = false;
+        return await EventPages.FetchAllAsync(req, ct);
     }
 
     /// <summary>
@@ -244,16 +233,17 @@ internal sealed class GoogleCalendarSource
         var result = new List<(string Key, CalendarEvent Event)>();
         foreach (var (cal, items) in perCalendar)
         {
-            var calendarName = cal.SummaryOverride ?? cal.Summary ?? cal.Id;
+            var calendarName = CalendarName(cal);
             var calendarColor = cal.BackgroundColor; // the color the user picked for this calendar, "#rrggbb"
             foreach (var e in items)
             {
                 if (!ShouldShow(e)) continue;
                 var start = e.Start.DateTimeDateTimeOffset!.Value;
-                if (declined.Contains((MeetingKey(e), start))) continue;
+                var key = MeetingKey(e);
+                if (declined.Contains((key, start))) continue;
                 var end = e.End?.DateTimeDateTimeOffset ?? start;
-                var needsResponse = SelfResponse(e) == "needsAction" && !answered.Contains((MeetingKey(e), start));
-                result.Add((MeetingKey(e), new CalendarEvent(e.Id, e.Summary ?? "", start, end, calendarName, e.HtmlLink,
+                var needsResponse = SelfResponse(e) == "needsAction" && !answered.Contains((key, start));
+                result.Add((key, new CalendarEvent(e.Id, e.Summary ?? "", start, end, calendarName, e.HtmlLink,
                     ResolveColor(e.ColorId, palette, calendarColor), MeetingLink(e), needsResponse,
                     Location: string.IsNullOrWhiteSpace(e.Location) ? null : e.Location.Trim(),
                     ShownAsFree: e.Transparency == "transparent",
@@ -283,16 +273,12 @@ internal sealed class GoogleCalendarSource
     /// <summary>The user's own response on this copy ("accepted", "declined", "tentative", "needsAction"), if invited.</summary>
     private static string? SelfResponse(Event e) => e.Attendees?.FirstOrDefault(a => a.Self == true)?.ResponseStatus;
 
-    private static bool IsDeclinedBySelf(Event e) => SelfResponse(e) == "declined";
-
     /// <summary>The Meet link, or a conferencing add-on's video entry point (Zoom, Teams). Only http(s) links.</summary>
     internal static string? MeetingLink(Event e)
     {
         var link = e.HangoutLink
             ?? e.ConferenceData?.EntryPoints?.FirstOrDefault(p => p.EntryPointType == "video" && !string.IsNullOrEmpty(p.Uri))?.Uri;
-        return Uri.TryCreate(link, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
-            ? link
-            : null;
+        return Core.Links.IsWeb(link, out _) ? link : null;
     }
 
     internal static bool ShouldShow(Event e)
@@ -300,7 +286,7 @@ internal sealed class GoogleCalendarSource
         if (e.Start?.DateTimeDateTimeOffset is null) return false; // all-day
         if (e.Status == "cancelled") return false;
         if (e.EventType is not null && SkippedEventTypes.Contains(e.EventType)) return false;
-        if (IsDeclinedBySelf(e)) return false;
+        if (SelfResponse(e) == "declined") return false;
         return true;
     }
 }

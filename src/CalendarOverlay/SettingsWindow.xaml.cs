@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
@@ -107,7 +106,7 @@ public partial class SettingsWindow : Window
         OnChecked(FullscreenBox, v => _settings.HideInFullscreen = v, SettingsChange.Placement);
         OnChecked(IncludeHiddenBox, v => _settings.IncludeHiddenCalendars = v, SettingsChange.Fetch);
         OnChecked(CheckUpdatesBox, v => _settings.CheckForUpdates = v, SettingsChange.General);
-        DownloadUpdateButton.Click += (_, _) => { if (_host.AvailableUpdate is { } u) OverlayWindow.OpenUrl(u.Url); };
+        DownloadUpdateButton.Click += (_, _) => { if (_host.AvailableUpdate is { } u) Ui.OpenUrl(u.Url); };
         OnChecked(HideFreeBox, v => _settings.HideShownAsFree = v, SettingsChange.Display);
         OnChecked(HideFocusBox, v => _settings.HideFocusTime = v, SettingsChange.Display);
         OnChecked(HideOutOfOfficeBox, v => _settings.HideOutOfOffice = v, SettingsChange.Display);
@@ -137,13 +136,12 @@ public partial class SettingsWindow : Window
         SignInButton.Click += (_, _) => _host.SignIn();
         SignOutButton.Click += (_, _) => _host.SignOut();
         SetupGuideButton.Click += (_, _) => _host.OpenSetup();
-        OpenFolderButton.Click += (_, _) => OverlayController.OpenDataFolder();
-        OpenLogButton.Click += (_, _) =>
+        OpenFolderButton.Click += (_, _) =>
         {
-            if (!File.Exists(AppPaths.LogFile)) return;
-            try { Process.Start(new ProcessStartInfo(AppPaths.LogFile) { UseShellExecute = true }); }
-            catch (Exception ex) { Log.Write($"Couldn't open the log: {ex.Message}"); }
+            AppPaths.EnsureDataDir();
+            Ui.OpenPath(AppPaths.DataDir);
         };
+        OpenLogButton.Click += (_, _) => { if (File.Exists(AppPaths.LogFile)) Ui.OpenPath(AppPaths.LogFile); };
     }
 
     private void ShowPage(int index)
@@ -242,7 +240,7 @@ public partial class SettingsWindow : Window
             var available = _settings.IncludeHiddenCalendars || c.VisibleInGoogle;
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             var dot = new Ellipse { Width = 10, Height = 10, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-            if (TryParseColor(c.Color, out var color)) dot.Fill = new SolidColorBrush(color);
+            dot.Fill = Ui.BrushFromHex(c.Color);
             row.Children.Add(dot);
             row.Children.Add(new TextBlock { Text = c.Name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
             if (!available)
@@ -342,12 +340,4 @@ public partial class SettingsWindow : Window
             apply(box.IsChecked == true);
             Save(what);
         };
-
-    private static bool TryParseColor(string? hex, out Color color)
-    {
-        color = default;
-        if (string.IsNullOrWhiteSpace(hex)) return false;
-        try { color = (Color)ColorConverter.ConvertFromString(hex.Trim()); return true; }
-        catch (FormatException) { return false; }
-    }
 }

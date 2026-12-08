@@ -10,6 +10,7 @@ namespace CalendarOverlay.Calendar;
 internal static class CredentialsFile
 {
     private const long MaxBytes = 64 * 1024; // a client file is well under 1 KB
+    private const string NotAClientFile = "That file isn't a Google client file. Download the JSON from the client you created.";
 
     /// <summary>Null if <paramref name="json"/> is a Desktop app client; otherwise what's wrong, worded for the user.</summary>
     internal static string? Problem(string json)
@@ -22,10 +23,10 @@ internal static class CredentialsFile
         }
         catch (JsonException)
         {
-            return "That file isn't a Google client file. Download the JSON from the client you created.";
+            return NotAClientFile;
         }
         if (root.ValueKind != JsonValueKind.Object)
-            return "That file isn't a Google client file. Download the JSON from the client you created.";
+            return NotAClientFile;
 
         if (root.TryGetProperty("installed", out var installed) && installed.ValueKind == JsonValueKind.Object)
         {
@@ -37,7 +38,7 @@ internal static class CredentialsFile
             return "That's a Web application client. Create a client with the Desktop app type instead.";
         if (root.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "service_account")
             return "That's a service account key. Create an OAuth client with the Desktop app type instead.";
-        return "That file isn't a Google client file. Download the JSON from the client you created.";
+        return NotAClientFile;
     }
 
     private static bool HasText(JsonElement obj, string name) =>
@@ -83,10 +84,7 @@ internal static class CredentialsFile
             var oldId = File.Exists(AppPaths.CredentialsFile) ? ClientId(File.ReadAllText(AppPaths.CredentialsFile)) : null;
             newClient = oldId != ClientId(json);
 
-            AppPaths.EnsureDataDir();
-            var tmp = AppPaths.CredentialsFile + ".tmp";
-            File.WriteAllText(tmp, json);
-            File.Move(tmp, AppPaths.CredentialsFile, overwrite: true);
+            AppPaths.WriteAtomically(AppPaths.CredentialsFile, json);
             Log.Write("Client file saved by the setup guide");
             return null;
         }

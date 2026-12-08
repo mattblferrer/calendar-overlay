@@ -122,6 +122,9 @@ internal sealed class AppSettings
     [JsonIgnore]
     public EventFilter EventFilter => new(HideShownAsFree, HideFocusTime, HideOutOfOffice, HiddenKeywords);
 
+    [JsonIgnore]
+    public TimeSpan RefreshInterval => TimeSpan.FromMinutes(Math.Max(MinRefreshMinutes, RefreshMinutes));
+
     public static AppSettings Load()
     {
         try
@@ -173,10 +176,7 @@ internal sealed class AppSettings
     {
         try
         {
-            AppPaths.EnsureDataDir();
-            var tmp = AppPaths.SettingsFile + ".tmp";
-            File.WriteAllText(tmp, ToJson());
-            File.Move(tmp, AppPaths.SettingsFile, overwrite: true);
+            AppPaths.WriteAtomically(AppPaths.SettingsFile, ToJson());
         }
         catch (Exception ex)
         {

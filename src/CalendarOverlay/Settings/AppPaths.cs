@@ -13,4 +13,13 @@ internal static class AppPaths
     public static string LogFile => Path.Combine(DataDir, "overlay.log");
 
     public static void EnsureDataDir() => Directory.CreateDirectory(DataDir);
+
+    /// <summary>Writes to a temporary file first, so a crash mid-write never leaves a half-written file behind.</summary>
+    public static void WriteAtomically(string path, string contents)
+    {
+        EnsureDataDir();
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, contents);
+        File.Move(tmp, path, overwrite: true);
+    }
 }
